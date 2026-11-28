@@ -131,6 +131,7 @@ Thumbs.db
 # Production Model Whitelist: Keep inference model tracked for Render deployment
 !backend/ml/rf_post_test_model.joblib
 !backend/ml/artifacts/rf_post_test_model.joblib
+!backend/ml/artifacts/rf_hybrid_1901_5class.joblib
 
 # 9. Runtime Uploads, Generated Exports, and SQLite Databases
 backend/uploads/
@@ -168,6 +169,15 @@ backend/ml/artifacts/plots/*
 !backend/ml/artifacts/plots/04_class_distribution_70_30.png
 !backend/ml/artifacts/plots/05_real_beneficiary_pre_vs_post_comparison.png
 !backend/ml/artifacts/plots/06_probability_reliability.png
+!backend/ml/artifacts/plots/hybrid_1901/
+backend/ml/artifacts/plots/hybrid_1901/*
+!backend/ml/artifacts/plots/hybrid_1901/01_confusion_matrix.png
+!backend/ml/artifacts/plots/hybrid_1901/02_classification_metrics.png
+!backend/ml/artifacts/plots/hybrid_1901/03_feature_importance.png
+!backend/ml/artifacts/plots/hybrid_1901/04_class_distribution.png
+!backend/ml/artifacts/plots/hybrid_1901/05_real_held_out_predictions.png
+!backend/ml/artifacts/plots/hybrid_1901/06_probability_reliability.png
+!backend/ml/artifacts/plots/hybrid_1901/07_cv_accuracy.png
 backend/ml/artifacts/retraining_v2/
 backend/ml/artifacts/baseline_pre_missingness_weighting/
 backend/ml/.mplconfig/
@@ -179,6 +189,8 @@ backend/tests/test_ml_model.py
 .tools/
 
 graphify-out/
+.repowise/
+.codex/
 computation of grades of each decimal bracket.pdf
 old diagrams/
 docs/

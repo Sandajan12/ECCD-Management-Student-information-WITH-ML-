@@ -1,5 +1,6 @@
 """Authorized teacher and parent research predictions; assessments never change."""
 import logging
+import json
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -10,7 +11,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.config.database import get_db
 from backend.ml.common import ARTIFACTS, DOMAINS, DOMAIN_NAMES, sandbox_composites
-from backend.ml.inference import predict_student
+from backend.ml.inference import predict_student, MODEL_CLASSES
+from backend.schemas.ml import ModelEvaluationResponse
 from backend.models import EccdQuestion, FamilyAccess, Parent, Student, StudentEccdEvaluation, User
 from backend.models.eccd import TestingPeriod
 from backend.schemas.ml import MLFeatures, MLStudentOption, PredictionResponse, ParentMLReadiness, ParentPredictionResponse, SandboxPredictionRequest
@@ -23,19 +25,39 @@ from backend.utils.students import parent_student_name
 
 router = APIRouter(prefix="/api/ml", tags=["ML Research"])
 teacher_only = verify_role(["admin"])
-PLOT_DIRECTORY = ARTIFACTS / "plots"
+PLOT_DIRECTORY = ARTIFACTS / "plots" / "hybrid_1901"
 PLOT_FILES = {name: name for name in (
-    "01_confusion_matrix.png", "02_classification_metrics_f1.png",
-    "03_feature_importance.png", "04_class_distribution_70_30.png",
-    "05_real_beneficiary_pre_vs_post_comparison.png", "06_probability_reliability.png",
+    "01_confusion_matrix.png", "02_classification_metrics.png",
+    "03_feature_importance.png", "04_class_distribution.png",
+    "05_real_held_out_predictions.png", "06_probability_reliability.png", "07_cv_accuracy.png",
 )}
 # The offline publisher currently saves these two requested JPG names as PNGs.
 PLOT_FILES.update({
-    "05_real_beneficiary_pre_vs_post_comparison.jpg": "05_real_beneficiary_pre_vs_post_comparison.png",
+    "02_classification_metrics_f1.png": "02_classification_metrics.png",
+    "04_class_distribution_70_30.png": "04_class_distribution.png",
+    "05_real_beneficiary_pre_vs_post_comparison.png": "05_real_held_out_predictions.png",
+    "05_real_beneficiary_pre_vs_post_comparison.jpg": "05_real_held_out_predictions.png",
     "06_probability_reliability.jpg": "06_probability_reliability.png",
 })
 NOTICE = "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
 EDUCATIONS = {v.casefold(): v for v in ("Elementary", "High School", "Vocational", "College")}
+
+
+@router.get("/metrics", response_model=ModelEvaluationResponse)
+def model_metrics(user: User = Depends(verify_role(["admin", "super-admin"]))):
+    metrics = json.loads((ARTIFACTS / "evaluation_metrics.json").read_text(encoding="utf-8"))["hybrid_1901"]
+    # Derive the synthetic-only OOF result from pooled and real confusion counts.
+    correct = sum(metrics["confusion_matrix"][i][i] for i in range(5))
+    real_correct = metrics["real"]["predicted_counts"]["Average"]
+    synthetic_n = metrics["dataset_n"] - metrics["real"]["n"]
+    return {**{key: metrics[key] for key in ("model_file", "model_sha256", "features", "dataset_n", "hybrid", "real", "confusion_matrix")},
+            "supported_classes": MODEL_CLASSES,
+            "synthetic": {"n": synthetic_n, "accuracy": (correct - real_correct) / synthetic_n},
+            "macro_f1": metrics["hybrid"]["macro_f1"],
+            "classification_report": {label: {**metrics["classification_report"][label],
+                "f1": metrics["classification_report"][label]["f1-score"]} for label in MODEL_CLASSES},
+            "plots": [name for name in PLOT_FILES if name in PLOT_FILES.values()],
+            "research_notice": NOTICE + " Five-fold hybrid OOF evaluation; all 401 real learners are Average (always-Average baseline: 100%). Real delay/advanced sensitivity is unmeasured; no independent external validation."}
 
 
 @router.get("/plots/{filename}", response_class=FileResponse,

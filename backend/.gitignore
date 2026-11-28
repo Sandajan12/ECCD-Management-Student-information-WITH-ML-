@@ -45,6 +45,7 @@ backups/
 # Production Model Whitelist: Keep inference model tracked for Render deployment
 !ml/rf_post_test_model.joblib
 !ml/artifacts/rf_post_test_model.joblib
+!ml/artifacts/rf_hybrid_1901_5class.joblib
 
 # Spreadsheets & Sensitive Student Data Templates
 *.xlsx
@@ -65,6 +66,9 @@ ml/artifacts/real_beneficiary_interventions.json
 ml/artifacts/dataset_audit.json
 ml/artifacts/MODEL_EVALUATION_REPORT.md
 ml/artifacts/plots/
+!ml/artifacts/plots/
+ml/artifacts/plots/*
+!ml/artifacts/plots/hybrid_1901/
 ml/artifacts/retraining_v2/
 ml/.mplconfig/
 tests/test_ml_model.py

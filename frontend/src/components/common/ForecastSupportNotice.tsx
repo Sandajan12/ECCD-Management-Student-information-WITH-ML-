@@ -12,9 +12,10 @@ export interface ForecastState {
 export default function ForecastSupportNotice() {
   return (
     <Typography variant="body2" sx={{ mt: 2, color: "text.secondary" }}>
-      The model covers three POST outcomes: Average, Slight Delay and
-      Significant Delay. Advanced POST outcomes are unavailable. Overall PRE
-      interpretation is calculated separately and need not match POST.
+      The research model covers five POST outcomes: Delay, Slight Delay,
+      Average, Slight Advance and Highly Advance. Real delay/advanced
+      sensitivity remains unmeasured. Overall PRE interpretation is calculated
+      separately and need not match POST.
     </Typography>
   );
 }

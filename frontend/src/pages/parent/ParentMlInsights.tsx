@@ -66,22 +66,34 @@ interface PredictionResultsProps {
 }
 const outcomes = [
   {
-    label: "Average Overall Development",
+    label: "Average",
     short: "Average",
     color: "#10b981",
     tone: "success",
   },
   {
-    label: "Suggests Slight Delay in Overall Development",
+    label: "Slight Delay",
     short: "Slight Delay",
     color: "#f59e0b",
     tone: "warning",
   },
   {
-    label: "Suggests Significant Delay in Overall Development",
-    short: "Significant Delay",
+    label: "Delay",
+    short: "Delay",
     color: "#f87171",
     tone: "error",
+  },
+  {
+    label: "Slight Advance",
+    short: "Slight Advance",
+    color: "#0ea5e9",
+    tone: "info",
+  },
+  {
+    label: "Highly Advance",
+    short: "Highly Advance",
+    color: "#8b5cf6",
+    tone: "info",
   },
 ] as const;
 const card = {

@@ -1,0 +1,986 @@
+{
+  "predictions": [
+    {
+      "prediction_status": "available",
+      "support_reason": null,
+      "unsupported_classes": [],
+      "interventions": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [
+            2,
+            3
+          ],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6",
+            "explicit_DI-KAYA"
+          ],
+          "goal": "Move with balance and coordinated whole-body actions",
+          "curriculum_area": "Physical Health and Motor Development: gross motor",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Model a safe floor-level path with walking, stepping and gentle ball rolling; practise one movement at a time.",
+          "home_activity": "Play a supervised follow-the-leader walking and ball-rolling game in a clear space.",
+          "success_check": "Record balance, coordination and prompts needed for the selected checklist movement.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Use hands together and control small-object and drawing movements",
+          "curriculum_area": "Physical Health and Motor Development: fine motor; creative expression",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Offer large blocks, dough squeezing and short drawing strokes; model grip without forcing handedness.",
+          "home_activity": "Make dough shapes and stack large safe household objects with adult supervision.",
+          "success_check": "Record grasp, bilateral hand use and independence on the selected item.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Complete familiar personal-care steps with growing independence",
+          "curriculum_area": "Physical Health and Motor Development: personal care and safety",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Use a picture sequence to rehearse handwashing, putting materials away or managing a simple fastening.",
+          "home_activity": "Let the child practise one familiar dressing or handwashing step, then gradually reduce adult prompts.",
+          "success_check": "Record which routine steps are independent and which require a cue.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Understand familiar spoken directions in the child's strongest language",
+          "curriculum_area": "Language, Literacy and Communication: listening comprehension",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Pair a short spoken direction with a gesture and object; check understanding before adding another step.",
+          "home_activity": "Play a simple find-and-place game with familiar objects and short directions in the home language.",
+          "success_check": "Record correct responses, direction length and whether visual cues were needed.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Communicate needs and describe familiar experiences",
+          "curriculum_area": "Language, Literacy and Communication: oral expression",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Use picture talk and pretend play; allow response time and expand the child's own words into a short phrase.",
+          "home_activity": "Talk together about a familiar picture or daily event and model a short phrase without demanding repetition.",
+          "success_check": "Record spontaneous words, phrases or accessible communication used for the selected skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Compare, remember and solve simple problems using concrete objects",
+          "curriculum_area": "Mathematics; Understanding the Physical and Natural Environment",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Use familiar objects for matching, sorting and simple counting games; demonstrate one comparison first.",
+          "home_activity": "Sort safe household objects by one visible property and discuss how they match.",
+          "success_check": "Record correct matches, explanations and prompts required for the chosen checklist skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "tier": "Slight Delay",
+          "pre_scaled_score": 4.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Recognize feelings and participate in supportive social routines",
+          "curriculum_area": "Socio-Emotional Development; Values Development",
+          "practice": "Brief small-group or paired practice several times each week",
+          "scaffolding": "Offer a cue, allow independent attempts, and reduce prompts",
+          "review_days": 14,
+          "classroom_activity": "Use puppets to name feelings and rehearse a short turn-taking game with a predictable cue.",
+          "home_activity": "Name feelings during a calm shared activity and practise asking for a turn with a trusted adult.",
+          "success_check": "Record participation, communication of feelings and support required during turn-taking.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        }
+      ],
+      "interpretation_note": "Research prediction; official assessments remain deterministic and unchanged",
+      "predicted_post_interpretation": "Delay",
+      "class_probabilities": {
+        "Average": 0.2517282337903365,
+        "Delay": 0.3826350644381414,
+        "Highly Advance": 0.060599193397142044,
+        "Slight Advance": 0.06431343447162204,
+        "Slight Delay": 0.240724073902758
+      },
+      "confidence_percentages": {
+        "Average": 25.172823379033648,
+        "Delay": 38.26350644381414,
+        "Highly Advance": 6.059919339714204,
+        "Slight Advance": 6.431343447162203,
+        "Slight Delay": 24.0724073902758
+      },
+      "confidence_percentage": 38.26350644381414,
+      "pre_interpretation": "Delay",
+      "imputed_fields": [],
+      "baseline_domains": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "pre_scaled_score": 4,
+          "tier": "Slight Delay"
+        }
+      ],
+      "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
+    },
+    {
+      "prediction_status": "available",
+      "support_reason": null,
+      "unsupported_classes": [],
+      "interventions": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [
+            2,
+            3
+          ],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6",
+            "explicit_DI-KAYA"
+          ],
+          "goal": "Move with balance and coordinated whole-body actions",
+          "curriculum_area": "Physical Health and Motor Development: gross motor",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Model a safe floor-level path with walking, stepping and gentle ball rolling; practise one movement at a time.",
+          "home_activity": "Play a supervised follow-the-leader walking and ball-rolling game in a clear space.",
+          "success_check": "Record balance, coordination and prompts needed for the selected checklist movement.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Use hands together and control small-object and drawing movements",
+          "curriculum_area": "Physical Health and Motor Development: fine motor; creative expression",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Offer large blocks, dough squeezing and short drawing strokes; model grip without forcing handedness.",
+          "home_activity": "Make dough shapes and stack large safe household objects with adult supervision.",
+          "success_check": "Record grasp, bilateral hand use and independence on the selected item.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Complete familiar personal-care steps with growing independence",
+          "curriculum_area": "Physical Health and Motor Development: personal care and safety",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use a picture sequence to rehearse handwashing, putting materials away or managing a simple fastening.",
+          "home_activity": "Let the child practise one familiar dressing or handwashing step, then gradually reduce adult prompts.",
+          "success_check": "Record which routine steps are independent and which require a cue.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Understand familiar spoken directions in the child's strongest language",
+          "curriculum_area": "Language, Literacy and Communication: listening comprehension",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Pair a short spoken direction with a gesture and object; check understanding before adding another step.",
+          "home_activity": "Play a simple find-and-place game with familiar objects and short directions in the home language.",
+          "success_check": "Record correct responses, direction length and whether visual cues were needed.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Communicate needs and describe familiar experiences",
+          "curriculum_area": "Language, Literacy and Communication: oral expression",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use picture talk and pretend play; allow response time and expand the child's own words into a short phrase.",
+          "home_activity": "Talk together about a familiar picture or daily event and model a short phrase without demanding repetition.",
+          "success_check": "Record spontaneous words, phrases or accessible communication used for the selected skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Compare, remember and solve simple problems using concrete objects",
+          "curriculum_area": "Mathematics; Understanding the Physical and Natural Environment",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use familiar objects for matching, sorting and simple counting games; demonstrate one comparison first.",
+          "home_activity": "Sort safe household objects by one visible property and discuss how they match.",
+          "success_check": "Record correct matches, explanations and prompts required for the chosen checklist skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "tier": "Delay",
+          "pre_scaled_score": 3.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Recognize feelings and participate in supportive social routines",
+          "curriculum_area": "Socio-Emotional Development; Values Development",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use puppets to name feelings and rehearse a short turn-taking game with a predictable cue.",
+          "home_activity": "Name feelings during a calm shared activity and practise asking for a turn with a trusted adult.",
+          "success_check": "Record participation, communication of feelings and support required during turn-taking.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        }
+      ],
+      "interpretation_note": "Research prediction; official assessments remain deterministic and unchanged",
+      "predicted_post_interpretation": "Slight Delay",
+      "class_probabilities": {
+        "Average": 0.28190214879178294,
+        "Delay": 0.28244778453784297,
+        "Highly Advance": 0.06926482550425504,
+        "Slight Advance": 0.07265564631327903,
+        "Slight Delay": 0.29372959485284006
+      },
+      "confidence_percentages": {
+        "Average": 28.190214879178292,
+        "Delay": 28.244778453784296,
+        "Highly Advance": 6.926482550425504,
+        "Slight Advance": 7.265564631327903,
+        "Slight Delay": 29.372959485284007
+      },
+      "confidence_percentage": 29.372959485284007,
+      "pre_interpretation": "Delay",
+      "imputed_fields": [],
+      "baseline_domains": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "pre_scaled_score": 3,
+          "tier": "Delay"
+        }
+      ],
+      "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
+    },
+    {
+      "prediction_status": "available",
+      "support_reason": null,
+      "unsupported_classes": [],
+      "interventions": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [
+            2,
+            3
+          ],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6",
+            "explicit_DI-KAYA"
+          ],
+          "goal": "Move with balance and coordinated whole-body actions",
+          "curriculum_area": "Physical Health and Motor Development: gross motor",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Model a safe floor-level path with walking, stepping and gentle ball rolling; practise one movement at a time.",
+          "home_activity": "Play a supervised follow-the-leader walking and ball-rolling game in a clear space.",
+          "success_check": "Record balance, coordination and prompts needed for the selected checklist movement.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Use hands together and control small-object and drawing movements",
+          "curriculum_area": "Physical Health and Motor Development: fine motor; creative expression",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Offer large blocks, dough squeezing and short drawing strokes; model grip without forcing handedness.",
+          "home_activity": "Make dough shapes and stack large safe household objects with adult supervision.",
+          "success_check": "Record grasp, bilateral hand use and independence on the selected item.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Complete familiar personal-care steps with growing independence",
+          "curriculum_area": "Physical Health and Motor Development: personal care and safety",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use a picture sequence to rehearse handwashing, putting materials away or managing a simple fastening.",
+          "home_activity": "Let the child practise one familiar dressing or handwashing step, then gradually reduce adult prompts.",
+          "success_check": "Record which routine steps are independent and which require a cue.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Understand familiar spoken directions in the child's strongest language",
+          "curriculum_area": "Language, Literacy and Communication: listening comprehension",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Pair a short spoken direction with a gesture and object; check understanding before adding another step.",
+          "home_activity": "Play a simple find-and-place game with familiar objects and short directions in the home language.",
+          "success_check": "Record correct responses, direction length and whether visual cues were needed.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Communicate needs and describe familiar experiences",
+          "curriculum_area": "Language, Literacy and Communication: oral expression",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use picture talk and pretend play; allow response time and expand the child's own words into a short phrase.",
+          "home_activity": "Talk together about a familiar picture or daily event and model a short phrase without demanding repetition.",
+          "success_check": "Record spontaneous words, phrases or accessible communication used for the selected skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Compare, remember and solve simple problems using concrete objects",
+          "curriculum_area": "Mathematics; Understanding the Physical and Natural Environment",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use familiar objects for matching, sorting and simple counting games; demonstrate one comparison first.",
+          "home_activity": "Sort safe household objects by one visible property and discuss how they match.",
+          "success_check": "Record correct matches, explanations and prompts required for the chosen checklist skill.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "tier": "Delay",
+          "pre_scaled_score": 1.0,
+          "di_kaya_items": [],
+          "unmarked_items": [],
+          "trigger": [
+            "scaled_score_<=6"
+          ],
+          "goal": "Recognize feelings and participate in supportive social routines",
+          "curriculum_area": "Socio-Emotional Development; Values Development",
+          "practice": "Brief supported practice daily, one achievable step at a time",
+          "scaffolding": "Model, practise together, then fade assistance gradually",
+          "review_days": 7,
+          "classroom_activity": "Use puppets to name feelings and rehearse a short turn-taking game with a predictable cue.",
+          "home_activity": "Name feelings during a calm shared activity and practise asking for a turn with a trusted adult.",
+          "success_check": "Record participation, communication of feelings and support required during turn-taking.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        }
+      ],
+      "interpretation_note": "Research prediction; official assessments remain deterministic and unchanged",
+      "predicted_post_interpretation": "Average",
+      "class_probabilities": {
+        "Average": 0.36538924832651226,
+        "Delay": 0.21417217640396277,
+        "Highly Advance": 0.09521921018238338,
+        "Slight Advance": 0.09716924895506676,
+        "Slight Delay": 0.22805011613207485
+      },
+      "confidence_percentages": {
+        "Average": 36.538924832651226,
+        "Delay": 21.417217640396277,
+        "Highly Advance": 9.521921018238338,
+        "Slight Advance": 9.716924895506676,
+        "Slight Delay": 22.805011613207483
+      },
+      "confidence_percentage": 36.538924832651226,
+      "pre_interpretation": "Delay",
+      "imputed_fields": [],
+      "baseline_domains": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "pre_scaled_score": 1,
+          "tier": "Delay"
+        }
+      ],
+      "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
+    },
+    {
+      "prediction_status": "available",
+      "support_reason": null,
+      "unsupported_classes": [],
+      "interventions": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "tier": "Average",
+          "pre_scaled_score": 13.0,
+          "di_kaya_items": [
+            2,
+            3
+          ],
+          "unmarked_items": [],
+          "trigger": [
+            "explicit_DI-KAYA"
+          ],
+          "goal": "Move with balance and coordinated whole-body actions",
+          "curriculum_area": "Physical Health and Motor Development: gross motor",
+          "practice": "Embed practice in ordinary play and familiar routines",
+          "scaffolding": "Offer independent practice and a small extension when ready",
+          "review_days": 14,
+          "classroom_activity": "Model a safe floor-level path with walking, stepping and gentle ball rolling; practise one movement at a time.",
+          "home_activity": "Play a supervised follow-the-leader walking and ball-rolling game in a clear space.",
+          "success_check": "Record balance, coordination and prompts needed for the selected checklist movement.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        }
+      ],
+      "interpretation_note": "Research prediction; official assessments remain deterministic and unchanged",
+      "predicted_post_interpretation": "Slight Advance",
+      "class_probabilities": {
+        "Average": 0.2617408865121665,
+        "Delay": 0.054650250000684894,
+        "Highly Advance": 0.05049968981120092,
+        "Slight Advance": 0.5743196871371878,
+        "Slight Delay": 0.05878948653875977
+      },
+      "confidence_percentages": {
+        "Average": 26.17408865121665,
+        "Delay": 5.465025000068489,
+        "Highly Advance": 5.049968981120092,
+        "Slight Advance": 57.43196871371878,
+        "Slight Delay": 5.878948653875977
+      },
+      "confidence_percentage": 57.43196871371878,
+      "pre_interpretation": "Slight Advance",
+      "imputed_fields": [],
+      "baseline_domains": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        }
+      ],
+      "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
+    },
+    {
+      "prediction_status": "available",
+      "support_reason": null,
+      "unsupported_classes": [],
+      "interventions": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "tier": "Average",
+          "pre_scaled_score": 13.0,
+          "di_kaya_items": [
+            2,
+            3
+          ],
+          "unmarked_items": [],
+          "trigger": [
+            "explicit_DI-KAYA"
+          ],
+          "goal": "Move with balance and coordinated whole-body actions",
+          "curriculum_area": "Physical Health and Motor Development: gross motor",
+          "practice": "Embed practice in ordinary play and familiar routines",
+          "scaffolding": "Offer independent practice and a small extension when ready",
+          "review_days": 14,
+          "classroom_activity": "Model a safe floor-level path with walking, stepping and gentle ball rolling; practise one movement at a time.",
+          "home_activity": "Play a supervised follow-the-leader walking and ball-rolling game in a clear space.",
+          "success_check": "Record balance, coordination and prompts needed for the selected checklist movement.",
+          "source_url": "https://www.deped.gov.ph/wp-content/uploads/2019/01/Kinder-CG_0.pdf"
+        }
+      ],
+      "interpretation_note": "Research prediction; official assessments remain deterministic and unchanged",
+      "predicted_post_interpretation": "Highly Advance",
+      "class_probabilities": {
+        "Average": 0.20985899322755192,
+        "Delay": 0.054381744734065186,
+        "Highly Advance": 0.6081860363420347,
+        "Slight Advance": 0.06915959858046987,
+        "Slight Delay": 0.058413627115878275
+      },
+      "confidence_percentages": {
+        "Average": 20.98589932275519,
+        "Delay": 5.4381744734065185,
+        "Highly Advance": 60.81860363420347,
+        "Slight Advance": 6.915959858046987,
+        "Slight Delay": 5.841362711587827
+      },
+      "confidence_percentage": 60.81860363420347,
+      "pre_interpretation": "Slight Advance",
+      "imputed_fields": [],
+      "baseline_domains": [
+        {
+          "domain": "GM",
+          "name": "Gross Motor",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "FM",
+          "name": "Fine Motor",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "SH",
+          "name": "Self-Help",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "RL",
+          "name": "Receptive Language",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "EL",
+          "name": "Expressive Language",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "C",
+          "name": "Cognitive",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        },
+        {
+          "domain": "SE",
+          "name": "Socio-Emotional",
+          "pre_scaled_score": 13,
+          "tier": "Average"
+        }
+      ],
+      "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
+    }
+  ],
+  "metrics": {
+    "model_file": "rf_hybrid_1901_5class.joblib",
+    "model_sha256": "13102e0fe68a00872da41b5f0a26c03838615a3ad517038917e10cd07383cdf4",
+    "features": [
+      "gm_pre_scaled",
+      "fm_pre_scaled",
+      "sh_pre_scaled",
+      "rl_pre_scaled",
+      "el_pre_scaled",
+      "cog_pre_scaled",
+      "se_pre_scaled",
+      "pre_total_scaled",
+      "pre_standard_score",
+      "pre_delayed_domains_count",
+      "age_months_pre",
+      "gender",
+      "handedness",
+      "mother_education_level",
+      "father_education_level",
+      "household_occupation_tier",
+      "num_siblings",
+      "birth_order"
+    ],
+    "dataset_n": 1901,
+    "hybrid": {
+      "accuracy": 0.7664387164650184,
+      "n": 1901,
+      "macro_precision": 0.7430314801691584,
+      "macro_recall": 0.7596785544460295,
+      "macro_f1": 0.7504540343645428,
+      "weighted_precision": 0.7695074199001913,
+      "weighted_recall": 0.7664387164650184,
+      "weighted_f1": 0.766887266353424
+    },
+    "real": {
+      "accuracy": 0.9625935162094763,
+      "n": 401,
+      "macro_precision": 0.2,
+      "macro_recall": 0.19251870324189527,
+      "macro_f1": 0.19618805590851335,
+      "weighted_precision": 1.0,
+      "weighted_recall": 0.9625935162094763,
+      "weighted_f1": 0.9809402795425667,
+      "predicted_counts": {
+        "Delay": 4,
+        "Slight Delay": 7,
+        "Average": 386,
+        "Slight Advance": 4,
+        "Highly Advance": 0
+      },
+      "always_average_accuracy": 1.0
+    },
+    "confusion_matrix": [
+      [
+        223,
+        67,
+        10,
+        0,
+        0
+      ],
+      [
+        83,
+        164,
+        53,
+        0,
+        0
+      ],
+      [
+        12,
+        69,
+        555,
+        59,
+        6
+      ],
+      [
+        0,
+        0,
+        21,
+        238,
+        41
+      ],
+      [
+        0,
+        0,
+        0,
+        23,
+        277
+      ]
+    ],
+    "supported_classes": [
+      "Delay",
+      "Slight Delay",
+      "Average",
+      "Slight Advance",
+      "Highly Advance"
+    ],
+    "synthetic": {
+      "n": 1500,
+      "accuracy": 0.714
+    },
+    "macro_f1": 0.7504540343645428,
+    "classification_report": {
+      "Delay": {
+        "precision": 0.7012578616352201,
+        "recall": 0.7433333333333333,
+        "f1-score": 0.7216828478964401,
+        "support": 300.0,
+        "f1": 0.7216828478964401
+      },
+      "Slight Delay": {
+        "precision": 0.5466666666666666,
+        "recall": 0.5466666666666666,
+        "f1-score": 0.5466666666666666,
+        "support": 300.0,
+        "f1": 0.5466666666666666
+      },
+      "Average": {
+        "precision": 0.8685446009389671,
+        "recall": 0.7917261055634808,
+        "f1-score": 0.8283582089552238,
+        "support": 701.0,
+        "f1": 0.8283582089552238
+      },
+      "Slight Advance": {
+        "precision": 0.74375,
+        "recall": 0.7933333333333333,
+        "f1-score": 0.7677419354838709,
+        "support": 300.0,
+        "f1": 0.7677419354838709
+      },
+      "Highly Advance": {
+        "precision": 0.8549382716049383,
+        "recall": 0.9233333333333333,
+        "f1-score": 0.8878205128205128,
+        "support": 300.0,
+        "f1": 0.8878205128205128
+      }
+    },
+    "plots": [
+      "01_confusion_matrix.png",
+      "02_classification_metrics.png",
+      "03_feature_importance.png",
+      "04_class_distribution.png",
+      "05_real_held_out_predictions.png",
+      "06_probability_reliability.png",
+      "07_cv_accuracy.png"
+    ],
+    "research_notice": "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence. Five-fold hybrid OOF evaluation; all 401 real learners are Average (always-Average baseline: 100%). Real delay/advanced sensitivity is unmeasured; no independent external validation."
+  }
+}

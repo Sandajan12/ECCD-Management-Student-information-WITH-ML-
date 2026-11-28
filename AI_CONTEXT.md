@@ -213,7 +213,7 @@ carry-forward uses the per-question rules in section 7 on both parent clients.
 | JS tooling | pnpm **12.11.2** pinned in root `package.json`; ESLint, Prettier, Playwright |
 | Workspace | Root `pnpm-workspace.yaml` includes frontend and retains separate lockfiles; frontend has matching pnpm 12 YAML overrides and its own package-manager pin for isolated installs; automatic dependency verification before scripts is disabled |
 | Spreadsheets | openpyxl handles active workbook import/export; pandas is installed |
-| ML | V1 sigmoid-calibrated standalone Random Forest, joblib artifact, 18 PRE/demographic inputs (five household fields excluded), three supported POST outcomes; shared teacher/parent inference |
+| ML | V1 sigmoid-calibrated standalone Random Forest, joblib artifact, 18 PRE/demographic inputs (five household fields excluded), five supported POST outcomes; shared teacher/parent inference |
 | Migrations | Python migrations 001–022; startup checks required schema without applying migrations. All upgrades, including 016/021/022, are explicit. 018 retires three branding columns after the matching app is deployed. No active Alembic setup, pyproject.toml, or uv.lock |
 
 Exact dependency versions belong to manifests/lockfiles. Do not assume another
@@ -1097,26 +1097,150 @@ evaluation history, permission masking, official scoring and durable drafts.
 
 ## 11. Current ML service and verification
 
+### Isolated five-category hybrid dataset
+
+`backend/ml/build_hybrid_1901.py` generates ignored
+`backend/ml/data/synthetic_1500_5class.csv`, `hybrid_1901_5class.csv` and
+`hybrid_1901_5class_audit.json`. Run with
+`uv run --no-project --python .venv312 python -m backend.ml.build_hybrid_1901`.
+The historical `dataset_builder.py` remains the old 29-real/three-class builder;
+do not use it to overwrite this dataset. The active classifier below is unchanged;
+this work does not retrain, deploy or claim five-class runtime support.
+
+| Exact JSON label | Synthetic | Real | Hybrid |
+| --- | ---: | ---: | ---: |
+| Delay | 300 | 0 | 300 |
+| Slight Delay | 300 | 0 | 300 |
+| Average | 300 | 401 | 701 |
+| Slight Advance | 300 | 0 | 300 |
+| Highly Advance | 300 | 0 | 300 |
+| Total | 1,500 | 401 | 1,901 |
+
+Seed 42, independent raw-profile simulation: shared readiness plus domain noise,
+nonnegative raw-count growth over 3–8 months, then rejection sampling for 300 per
+POST category. These are illustrative trajectories, not measured remediation or
+population prevalence. No real student is a generation anchor. All synthetic
+PRE/POST raw counts respect the seven item capacities and use exact domain and
+standard-score entries from `backend/eccd_scoring_data.json`. Profiles whose sums
+fall below published standard-score rows are rejected rather than clamped.
+Text years.months uses base-12 months: 5.10=70, 5.0=60. Brackets are 37–48,
+49–60 and 61–71 months. Attainable maximum sums are 98/92/84 respectively;
+Highly Advance POST rows therefore use the youngest bracket, Slight Advance
+uses either of the first two. This structurally associates age with outcomes.
+The dataset uses exact short JSON labels; runtime retains its existing long labels.
+
+The private real CSV is checksum/schema/count verified against
+`real_401_audit.json`. Its 401 deduplicated pairs supersede the old 29 for this
+dataset. `audit_real_401.py` can rebuild it from the two ZIP/two XLSX corpus when
+missing (31 readable workbooks, one invalid). Exact normalized name and the last
+complete occurrence define deduplication; ten source conflicts and two shared-LRN
+collisions remain limitations. Real CSV observations contain no names, LRNs,
+birthdates, IDs or source paths. They are still private learner microdata.
+Real scaled/standard scores are preserved, not reverse-engineered into raw data.
+POST ages/raw scores are unavailable; handedness and household inputs remain
+missing for both sources, never fabricated. PRE ages include 15 outside norms;
+the audit also found 170 out-of-norm POST ages and 14 pairs without parseable dates.
+All real POST outcomes are Average (86–117), so real delay/advanced sensitivity
+cannot be measured with this cohort.
+
+Both sources use the existing 18-column feature names where observed. Future
+training must explicitly select PRE-only X, exclude source/is_synthetic and all
+POST columns, fit preprocessing on training folds only, and reserve real learners
+before tuning. This dataset does not itself establish leakage-free evaluation.
+Focused verification: `backend/tests/test_hybrid_1901.py` checks deterministic
+generation, all 1,500 rows against the tables, age/category ceilings and the real
+adapter checksum/schema contract. All datasets, local privacy helpers and raw
+workbooks remain ignored. The older `.privacy-audit.local` allowlist/model checks
+describe the separate regression work and are not a gate pass for this builder.
+
 ### Standalone Random Forest and exact input contract
 
-Both portals use `backend/ml/inference.py` and the cached trusted artifact
-**`backend/ml/artifacts/rf_post_test_model.joblib`**, a fitted sigmoid-calibrated
-**standalone RandomForestClassifier**. No RF/HGB voting ensemble remains in the
-primary model; runtime does not select V2. Loader checks require sigmoid
-calibration and a fitted nested standalone RF. Inference never trains/refits or
-writes official assessment records. Restart a running API after an authorized
-artifact replacement to refresh the cache.
+### Hybrid five-class review artifacts and held-out results
 
-Active SHA-256, rechecked against the local binary and the **top-level**
-`model_sha256` in `backend/ml/artifacts/evaluation_metrics.json`:
+The authorized hybrid training run uses `backend/ml/train_hybrid_1901.py`:
+`uv run --no-project --python .venv312 python -m backend.ml.train_hybrid_1901`.
+It calls the existing `train_random_forest.make_pipeline()` unchanged: 400-tree
+RF, leaf3, max_features0.8, balanced class weights, seed42, n_jobs1; three-fold
+shuffled sigmoid calibration, ensemble=False, fold-local preprocessing and
+boundary weighting. Source supplies training weights only (real2, synthetic1).
+All 18 ordered input fields below are retained at the public boundary, with the
+same five household fields pruned internally. Missing handedness stays missing;
+categorical CSV columns are normalized to object dtype for the existing imputer.
+The inherited capacity-interval feature transformer converts months/12 to rounded
+decimal years for its live-scoring bracket: this differs at some boundaries from
+strict text years.months generation. It is intentionally unchanged to satisfy
+the exact-main-architecture comparison; it must not be described as a new strict
+base12 transformer. Source flags, every POST field and identities stay outside X.
 
-```text
-1ff4591f0f8e21bbaeb48f5617f61acd460f2953f6609cac52d5f86a6bdcec73
-```
+Outer StratifiedKFold(5, shuffle=True, random_state=42) stratifies by combined
+POST category and source. Each test fold holds 60 synthetic records per class
+and 80 real records (one has81); training sizes1520/1521. Every row is held out
+exactly once, including all inner preprocessing/calibration/neighbor-weight fits.
+Generation is independent of real learners; no outer-fold hyperparameter search
+or accuracy-based publication gate is used. Real pairs are checksum-verified
+against the original private401 corpus before evaluation. The final fit on all
+1,901 records is separate from these OOF predictions.
 
-Older hashes in frozen comparison records identify historical hybrid artifacts,
-not this RF. Architecture/metrics are detailed in `backend/ml/README.md`;
-experimental narratives remain in `AI_CONTEXT_HISTORY.md`.
+| OOF scope | n | Accuracy | Macro precision | Macro recall | Macro F1 | Weighted precision | Weighted recall | Weighted F1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Hybrid | 1901 | 0.766439 | 0.743031 | 0.759679 | 0.750454 | 0.769507 | 0.766439 | 0.766887 |
+| Real | 401 | 0.962594 | 0.200000 | 0.192519 | 0.196188 | 1.000000 | 0.962594 | 0.980940 |
+
+| Exact label | Hybrid support | Precision | Recall | F1 | Real predicted count |
+| --- | --- | --- | --- | --- | --- |
+| Delay | 300 | 0.701258 | 0.743333 | 0.721683 | 4 |
+| Slight Delay | 300 | 0.546667 | 0.546667 | 0.546667 | 7 |
+| Average | 701 | 0.868545 | 0.791726 | 0.828358 | 386 |
+| Slight Advance | 300 | 0.743750 | 0.793333 | 0.767742 | 4 |
+| Highly Advance | 300 | 0.854938 | 0.923333 | 0.887821 | 0 |
+
+Confusion matrix rows actual and columns predicted, ordered as above:
+`[[223,67,10,0,0],[83,164,53,0,0],[12,69,555,59,6],[0,0,21,238,41],[0,0,0,23,277]]`.
+Fold accuracies:0.784777,0.784211,0.755263,0.771053,0.736842; mean0.766429,
+population SD0.018299. Real accuracy is386/401. All observed real POST outcomes
+are Average, so always-Average accuracy is100%; real macro scores include four
+zero-support classes (zero_division=0). These results do not estimate real delay
+or advanced sensitivity. Simulation balance and norm-driven age associations
+are not population prevalence or evidence of remediation efficacy.
+
+Final review artifact: `backend/ml/artifacts/rf_hybrid_1901_5class.joblib`, SHA256
+`13102e0fe68a00872da41b5f0a26c03838615a3ad517038917e10cd07383cdf4`.
+`evaluation_metrics.json.hybrid_1901` contains this experiment; the
+`latest_review_evaluation` pointer identifies it. Existing top-level fields still
+describe the historical three-class artifact; runtime metrics use the nested hybrid_1901 section.
+Seven regenerated review plots are in `artifacts/plots/hybrid_1901/` (confusion,
+per-class metrics, all18 input importance, source distribution, aggregate real
+predictions, OOF reliability, fold accuracy). Legacy six plots remain historical evidence. Importance is unnormalized five-repeat training permutation macro-F1
+decrease of the complete calibrated pipeline, descriptive only. Pruned fields
+and all-missing handedness have zero importance. Detailed local documentation is
+`backend/ml/MODEL_DOCUMENTATION.md`; essential guidance stays in these root guides.
+Private OOF probabilities/fold assignments stay in ignored
+`backend/ml/data/hybrid_1901_oof.csv`. Model metadata records source/data/scoring
+hashes, versions and all-row fit count. Focused tests are
+`test_hybrid_1901_training.py`, `test_hybrid_1901.py`, `test_ml_pipeline.py`, and
+`test_ml_forecast_bounds.py` (35 tests and19 subtests passed).
+### Active five-category branch runtime (2026-11-28)
+
+The branch runtime and Teacher ML Insights load
+`backend/ml/artifacts/rf_hybrid_1901_5class.joblib` (SHA256
+`13102e0fe68a00872da41b5f0a26c03838615a3ad517038917e10cd07383cdf4`).
+This activates the existing trusted artifact without retraining or modifying it;
+its frozen `review_only` metadata describes its original publication provenance.
+The loader validates all 18 inputs, five exact labels, sigmoid calibration and
+fitted standalone RF. Restart an already-running API to refresh cached inference.
+Student, sandbox and parent responses retain probability percentages, top confidence
+and PRE-based guides; parent family/item redactions and permissions remain intact.
+`GET /api/ml/metrics` is staff-only and projects `hybrid_1901` OOF metrics:
+76.64% hybrid (1,901), 96.26% real (401 all Average), 71.40% synthetic (1,500),
+per-class precision/recall/F1 and the 5x5 matrix. Real always-Average baseline is
+100%; real delay/advanced sensitivity and external validity remain unmeasured.
+Seven allowlisted staff-only `/api/ml/plots/{filename}` images come from
+`artifacts/plots/hybrid_1901/`; old plot filename aliases resolve to new plots.
+Teacher ML Insights displays five category badges/probability segments, batch
+category results and the OOF metrics/gallery. This establishes branch behavior,
+not deployment. Legacy top-level metrics and old artifacts remain historical.
+Focused runtime tests: `test_ml_five_class.py`, `test_ml_forecast_bounds.py`,
+`test_ml_api.py` and parent ML gates/redactions in `test_parent_ml.py`.
 
 `rf_full_leaf3` uses 400 trees, minimum leaf size 3, max_features 0.8, balanced
 class weights and seed 42, with fold-local preprocessing/weighting and three-fold
@@ -1137,9 +1261,8 @@ The **18-field API contract** is defined in `backend/ml/common.py` and
 Five household fields (parent education, occupation tier, siblings and birth
 order) are excluded before estimator preprocessing; their values and missingness
 do not influence the estimator. IDs, names, LRNs, MID/POST measurements and source
-labels are excluded. Only three POST classes are supported: Suggests Significant
-Delay in Overall Development, Suggests Slight Delay in Overall Development, and
-Average Overall Development. Advanced outcomes are unsupported.
+labels are excluded. Exact predicted POST labels are Delay, Slight Delay,
+Average, Slight Advance and Highly Advance. Deterministic official scoring is unchanged.
 
 ### Authorization, readiness and sandbox
 
@@ -1184,12 +1307,12 @@ official developmental scores, diagnoses or evidence of treatment effectiveness.
 
 ### Artifact retention and local recovery
 
-Keep these **18 files** at their existing paths under `backend/ml/artifacts/`.
+Keep the active five-class artifact and seven `plots/hybrid_1901/` images, plus these **18 historical files** at their existing paths under `backend/ml/artifacts/`.
 Cleanup must preserve their bytes, model results and research limitations.
 
 | Purpose | Retained paths relative to `backend/ml/artifacts/` |
 | --- | --- |
-| Current prediction service | `rf_post_test_model.joblib`, `prescriptive_guides.json` |
+| Current prediction service | `rf_hybrid_1901_5class.joblib`, `prescriptive_guides.json` (retain historical `rf_post_test_model.joblib`) |
 | Current evaluation and defense evidence | `evaluation_metrics.json`, `dataset_audit.json`, `MODEL_EVALUATION_REPORT.md`, `real_beneficiary_benchmark.csv`, `real_beneficiary_interventions.json` |
 | Current training evidence | `standalone_rf_selection.local`, `standalone_rf_holdout.local` |
 | Historical comparison provenance | `hybrid_comparison_metrics.json`, `hybrid_baseline_manifest.json`, `hybrid_baseline_before_standalone_rf.local` |
@@ -1220,8 +1343,12 @@ retrains, regenerates datasets, replaces artifacts or changes runtime paths.
 
 ### Tracked diagnostic assets and research limits
 
-The active model and guides are tracked, as are **six approved PNGs** through
-explicit root `.gitignore` exceptions in `backend/ml/artifacts/plots/`:
+The active branch uses `rf_hybrid_1901_5class.joblib` and seven PNGs under
+`plots/hybrid_1901/` (01 confusion matrix, 02 classification metrics,
+03 feature importance, 04 class distribution, 05 real held-out predictions,
+06 probability reliability, 07 CV accuracy). The release must include these
+allowlisted artifacts. The following six PNGs remain historical evidence under
+`backend/ml/artifacts/plots/`:
 
 - `01_confusion_matrix.png`
 - `02_classification_metrics_f1.png`
@@ -1232,11 +1359,11 @@ explicit root `.gitignore` exceptions in `backend/ml/artifacts/plots/`:
 
 Normal checkouts carry these approved assets. Other research outputs/datasets
 retain their ignore rules. `GET /api/ml/plots/{filename}` serves only the
-allowlist to teacher/Chairman sessions with `no-store`; the final two `.jpg`
-aliases return existing PNGs. Requests never generate plots or train. Parents
+allowlist to teacher/Chairman sessions with `no-store`; legacy names resolve
+to corresponding hybrid PNGs. Requests never generate plots or train. Parents
 have no gallery; missing/unknown assets return sanitized 404s.
 
-Recorded RF evaluation, **not rerun for this documentation update**: mixed
+Historical three-class RF evaluation, **not the active branch model**: mixed
 holdout 423/459 (92.1569%), macro F1 92.1690%; real holdout 3/8 (37.5%); mixed
 training CV accuracy 88.5981%; shared-anchor student-excluded real 9/29; separate
 exploratory real-fold evaluation 13/29. All 29 real POST labels are Average and

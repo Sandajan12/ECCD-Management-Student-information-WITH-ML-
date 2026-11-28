@@ -179,22 +179,34 @@ const domains: DomainInput[] = [
 ];
 const classes = [
   {
-    label: "Average Overall Development",
+    label: "Average",
     short: "Average",
     color: "bg-emerald-500",
     tone: "bg-emerald-50 text-emerald-800",
   },
   {
-    label: "Suggests Slight Delay in Overall Development",
+    label: "Slight Delay",
     short: "Slight Delay",
     color: "bg-amber-400",
     tone: "bg-amber-50 text-amber-800",
   },
   {
-    label: "Suggests Significant Delay in Overall Development",
-    short: "Significant Delay",
+    label: "Delay",
+    short: "Delay",
     color: "bg-rose-500",
     tone: "bg-rose-50 text-rose-800",
+  },
+  {
+    label: "Slight Advance",
+    short: "Slight Advance",
+    color: "bg-sky-500",
+    tone: "bg-sky-50 text-sky-800",
+  },
+  {
+    label: "Highly Advance",
+    short: "Highly Advance",
+    color: "bg-violet-500",
+    tone: "bg-violet-50 text-violet-800",
   },
 ];
 const card =
@@ -758,12 +770,13 @@ function StudentEvaluation({
                       </td>
                       <td className="px-2 py-4 sm:px-4">
                         <span
-                          className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium wrap-anywhere ${pending ? "bg-brand/10 text-brand" : ready ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-500"}`}
+                          className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium wrap-anywhere ${pending ? "bg-brand/10 text-brand" : ready ? classes.find((item) => item.label === predictionsByStudentId[student.student_id]?.predicted_post_interpretation)?.tone || "bg-slate-100 text-slate-500" : "bg-slate-100 text-slate-500"}`}
                         >
                           {pending
                             ? "Predicting..."
                             : ready
-                              ? "Ready"
+                              ? predictionsByStudentId[student.student_id]
+                                  ?.predicted_post_interpretation
                               : "Not Ready"}
                         </span>
                       </td>
@@ -976,32 +989,32 @@ const diagnosticGroups: DiagnosticGroup[] = [
     plots: [
       {
         filename: "01_confusion_matrix.png",
-        title: "Holdout confusion matrix",
+        title: "Five-class OOF confusion matrix",
         caption:
-          "92.16% mixed holdout accuracy (423/459); real holdout accuracy is 37.5% (3/8).",
+          "76.64% hybrid OOF accuracy on 1,901 records; rows actual, columns predicted.",
       },
       {
-        filename: "02_classification_metrics_f1.png",
+        filename: "02_classification_metrics.png",
         title: "Precision, recall & F1",
         caption:
-          "92.17% macro F1 across three supported classes; advanced outcomes have no support.",
+          "75.05% macro F1 across all five categories in five-fold hybrid OOF evaluation.",
       },
     ],
   },
   {
-    title: "Feature Importance & Split",
+    title: "Feature Importance & Cohort",
     plots: [
       {
         filename: "03_feature_importance.png",
         title: "Feature importance",
         caption:
-          "Five household features pruned at 0.00 importance; PRE age has the largest importance (0.384).",
+          "Training permutation macro-F1 decrease of the final calibrated pipeline; descriptive, not causal or held-out importance.",
       },
       {
-        filename: "04_class_distribution_70_30.png",
-        title: "Training & holdout distribution",
+        filename: "04_class_distribution.png",
+        title: "Hybrid class distribution",
         caption:
-          "Stratified 70/30 split: 1,070 training and 459 holdout records across three supported classes.",
+          "1,500 synthetic (300 per category) + 401 real Average learners; five-fold OOF evaluation.",
       },
     ],
   },
@@ -1009,20 +1022,158 @@ const diagnosticGroups: DiagnosticGroup[] = [
     title: "Real Cohort & Probability Calibration",
     plots: [
       {
-        filename: "05_real_beneficiary_pre_vs_post_comparison.jpg",
-        title: "Real cohort PRE vs POST",
+        filename: "05_real_held_out_predictions.png",
+        title: "Real held-out predictions",
         caption:
-          "29 real learners, all with Average POST outcomes; shared synthetic anchors limit independence.",
+          "96.26% real OOF accuracy on 401 all-Average learners; always-Average baseline is 100%.",
       },
       {
-        filename: "06_probability_reliability.jpg",
+        filename: "06_probability_reliability.png",
         title: "Probability reliability",
         caption:
-          "Sigmoid calibration holdout ECE = 0.045 (10 bins); research-scenario reliability, not clinical confidence.",
+          "OOF sigmoid-calibrated probability reliability; research probabilities, not clinical confidence.",
+      },
+    ],
+  },
+  {
+    title: "Cross-validation",
+    plots: [
+      {
+        filename: "07_cv_accuracy.png",
+        title: "Five-fold accuracy",
+        caption:
+          "Hybrid and real OOF accuracy by fold; no external cohort validation.",
       },
     ],
   },
 ];
+
+interface EvaluationScope {
+  n: number;
+  accuracy: number;
+}
+interface ModelEvaluation {
+  model_file: string;
+  hybrid: EvaluationScope;
+  real: EvaluationScope;
+  synthetic: EvaluationScope;
+  supported_classes: string[];
+  classification_report: Record<
+    string,
+    { precision: number; recall: number; f1: number; support: number }
+  >;
+  confusion_matrix: number[][];
+  research_notice: string;
+}
+
+function ModelPerformanceSummary() {
+  const [metrics, setMetrics] = useState<ModelEvaluation | null>(null);
+  const [failed, setFailed] = useState<boolean>(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    API.get<ModelEvaluation>("/api/ml/metrics", { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setMetrics(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+  if (!metrics)
+    return (
+      <Typography role="status">
+        {failed
+          ? "Model metrics unavailable. Reopen this section to retry."
+          : "Loading model metrics…"}
+      </Typography>
+    );
+  const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
+  return (
+    <Stack sx={{ gap: 2, minWidth: 0 }} aria-label="Model performance summary">
+      <Typography component="h3" variant="h6">
+        Five-class hybrid OOF evaluation
+      </Typography>
+      <Typography>{metrics.model_file}</Typography>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        sx={{ gap: 2, flexWrap: "wrap" }}
+      >
+        {(["hybrid", "real", "synthetic"] as const).map((scope) => (
+          <Typography key={scope}>
+            {scope}: {percent(metrics[scope].accuracy)} · n ={" "}
+            {metrics[scope].n.toLocaleString()}
+          </Typography>
+        ))}
+      </Stack>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {metrics.research_notice}
+      </Typography>
+      <Box sx={{ overflowX: "auto" }}>
+        <table
+          className="w-full text-left text-sm"
+          aria-label="Per-class evaluation metrics"
+        >
+          <thead>
+            <tr>
+              {["Category", "Precision", "Recall", "F1", "Support"].map(
+                (heading) => (
+                  <th className="p-2" key={heading}>
+                    {heading}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {metrics.supported_classes.map((label) => {
+              const row = metrics.classification_report[label];
+              return (
+                <tr key={label}>
+                  <th className="p-2">{label}</th>
+                  <td className="p-2">{percent(row.precision)}</td>
+                  <td className="p-2">{percent(row.recall)}</td>
+                  <td className="p-2">{percent(row.f1)}</td>
+                  <td className="p-2">{row.support}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Box>
+      <Box sx={{ overflowX: "auto" }}>
+        <table
+          className="w-full text-left text-sm"
+          aria-label="Five by five confusion matrix"
+        >
+          <caption>Rows: actual · columns: predicted</caption>
+          <thead>
+            <tr>
+              <th className="p-2">Category</th>
+              {metrics.supported_classes.map((label) => (
+                <th className="p-2" key={label}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {metrics.confusion_matrix.map((row, i) => (
+              <tr key={metrics.supported_classes[i]}>
+                <th className="p-2">{metrics.supported_classes[i]}</th>
+                {row.map((count, j) => (
+                  <td className="p-2" key={metrics.supported_classes[j]}>
+                    {count}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Box>
+    </Stack>
+  );
+}
 
 function DiagnosticGallery() {
   const [images, setImages] = useState<Record<string, string | null> | null>(
@@ -1066,6 +1217,7 @@ function DiagnosticGallery() {
 
   return (
     <Stack sx={{ gap: 3, minWidth: 0 }}>
+      <ModelPerformanceSummary />
       <Typography variant="body2" sx={{ color: "text.secondary" }}>
         Saved evaluation plots for the current research model. Select a chart to
         enlarge it. These results do not establish independent real-world
@@ -1700,7 +1852,8 @@ export default function MlInsights() {
               <span className="font-semibold">
                 <span aria-hidden="true">⚠️ </span>
                 Educational research prototype for instructional planning, not a
-                formal clinical diagnosis.
+                formal clinical diagnosis. Hybrid OOF: 76.64% (1,901); real:
+                96.26% (401, all Average).
               </span>
               <span className="inline-flex items-center gap-1 font-medium underline decoration-amber-400 underline-offset-2">
                 Evaluation Limits{" "}
@@ -1714,20 +1867,20 @@ export default function MlInsights() {
             </summary>
             <p className="mt-2">
               The model has no independent real-world validation. Official ECCD
-              assessments remain the basis for evaluation. Advanced
-              developmental categories are unsupported.
+              assessments remain the basis for evaluation. All five categories
+              are supported by the hybrid research model.
             </p>
             <p className="mt-2 font-medium">Understand the evaluation limits</p>
             <p className="mt-2">
-              The standalone sigmoid-calibrated Random Forest evaluation records
-              92.16% accuracy on 459 mixed real/synthetic holdout records, but
-              only 37.5% accuracy on its eight real holdout learners. All 29
-              real learners had Average Post-Test outcomes, and all contributed
-              to synthetic generation anchors. Household details are excluded
-              from prediction. The synthetic generator uses simulation
-              assumptions rather than causal findings. Model probabilities and
-              activity suggestions do not demonstrate diagnostic validity or
-              intervention effectiveness.
+              Five-fold hybrid OOF accuracy is 76.64% on 1,901 records (1,500
+              synthetic + 401 real); synthetic accuracy is 71.40%. Real accuracy
+              is 96.26% on an all-Average cohort of 401 learners, below the 100%
+              always-Average baseline. Real delay/advanced sensitivity cannot be
+              estimated. Synthetic generation is independent of the real cohort
+              and reflects simulation assumptions, not school prevalence.
+              Household details are excluded from prediction. Model
+              probabilities and activity suggestions do not establish clinical
+              validity or intervention effectiveness.
             </p>
           </details>
           <Stack
@@ -1738,7 +1891,7 @@ export default function MlInsights() {
               Calibrated model · 18 inputs
             </span>
             <span className="rounded border border-slate-200 bg-white/80 px-2 py-0.5 font-medium text-slate-600">
-              3 supported classes
+              5 supported classes
             </span>
             <span className="rounded border border-amber-300 bg-amber-100/80 px-2 py-0.5 font-medium text-amber-800">
               Research prototype

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 ScaledScore = Annotated[int, Field(ge=0, le=19)]
 Education = Literal["Elementary", "High School", "Vocational", "College"]
 Occupation = Literal["Unemployed", "Informal_Daily_Wage", "Skilled_Regular", "Professional"]
+PostCategory = Literal["Delay", "Slight Delay", "Average", "Slight Advance", "Highly Advance"]
 
 
 class MLFeatures(BaseModel):
@@ -73,8 +74,8 @@ class Intervention(BaselineDomain):
 class ForecastResponse(BaseModel):
     prediction_status: Literal["available"]
     support_reason: None
-    predicted_post_interpretation: str | None
-    confidence_percentages: dict[str, float]
+    predicted_post_interpretation: PostCategory | None
+    confidence_percentages: dict[PostCategory, float]
     confidence_percentage: float | None
     unsupported_classes: list[str]
     pre_interpretation: str | None
@@ -84,7 +85,7 @@ class PredictionResponse(ForecastResponse):
     student_id: int | None = None
     student_name: str | None = None
     assessment_date: date | None = None
-    class_probabilities: dict[str, float]
+    class_probabilities: dict[PostCategory, float]
     baseline_domains: list[BaselineDomain]
     features: MLFeatures
     imputed_fields: list[str]
@@ -123,4 +124,32 @@ class ParentPredictionResponse(ForecastResponse):
     baseline_domains: list[BaselineDomain]
     interventions: list[HomeIntervention]
     interpretation_note: str
+    research_notice: str
+
+
+class EvaluationScope(BaseModel):
+    n: int
+    accuracy: float
+
+
+class ClassEvaluation(BaseModel):
+    precision: float
+    recall: float
+    f1: float
+    support: int
+
+
+class ModelEvaluationResponse(BaseModel):
+    model_file: str
+    model_sha256: str
+    supported_classes: list[PostCategory]
+    features: list[str]
+    dataset_n: int
+    hybrid: EvaluationScope
+    real: EvaluationScope
+    synthetic: EvaluationScope
+    macro_f1: float
+    classification_report: dict[PostCategory, ClassEvaluation]
+    confusion_matrix: list[list[int]]
+    plots: list[str]
     research_notice: str

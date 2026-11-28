@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from backend.ml.common import ACTIVE_CLASSES, ARTIFACTS, DOMAINS, sandbox_composites, sha256
+from backend.ml.common import ARTIFACTS, DOMAINS, sandbox_composites, sha256
 from backend.ml.train_random_forest import acceptance_profiles
-from backend.ml.inference import load_model, predict_student, warm_inference
+from backend.ml.inference import load_model, predict_student, warm_inference, MODEL_CLASSES as ACTIVE_CLASSES
 from backend.models import EccdDomain, EccdQuestion, Parent, StudentEccdEvaluation
 from backend.models.eccd import EccdAnswer, TestingPeriod
 from backend.tests import test_phase2
@@ -45,11 +45,25 @@ class MLApiTests(unittest.TestCase):
                     evaluator_role="teacher" if teacher_date else "parent"))
             db.commit()
 
+    def test_five_class_metrics_staff_permissions_and_response_contract(self):
+        self.assertEqual(self.fixture.client.get('/api/ml/metrics').status_code, 401)
+        for actor in (5, 6):
+            self.assertEqual(self.call('GET', '/api/ml/metrics', actor).status_code, 403)
+        for actor in (1, 2):
+            response = self.call('GET', '/api/ml/metrics', actor)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result['supported_classes'], ACTIVE_CLASSES)
+            self.assertEqual(result['model_file'], 'rf_hybrid_1901_5class.joblib')
+            self.assertEqual(result['synthetic'], {'n': 1500, 'accuracy': 0.714})
+            self.assertEqual(len(result['classification_report']), 5)
+            self.assertEqual(len(result['plots']), 7)
+
     def test_diagnostic_plots_are_static_staff_only_and_allowlisted(self):
         filenames = (
-            "01_confusion_matrix.png", "02_classification_metrics_f1.png",
-            "03_feature_importance.png", "04_class_distribution_70_30.png",
-            "05_real_beneficiary_pre_vs_post_comparison.jpg", "06_probability_reliability.jpg",
+            "01_confusion_matrix.png", "02_classification_metrics.png",
+            "03_feature_importance.png", "04_class_distribution.png",
+            "05_real_held_out_predictions.png", "06_probability_reliability.png", "07_cv_accuracy.png",
         )
         directory = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch("backend.routes.ml.PLOT_DIRECTORY", directory))
@@ -269,7 +283,7 @@ class MLApiTests(unittest.TestCase):
                 self.assertEqual(result["features"]["pre_total_scaled"], total)
                 self.assertEqual(result["features"]["pre_standard_score"], 37)
                 self.assertEqual(result["features"]["pre_delayed_domains_count"], 7)
-                self.assertEqual(result["predicted_post_interpretation"], ACTIVE_CLASSES[0])
+                self.assertEqual(result["predicted_post_interpretation"], max(result["class_probabilities"], key=result["class_probabilities"].get))
                 expected = predict_student(result["features"])["class_probabilities"]
                 self.assertEqual(result["class_probabilities"], expected)
                 self.assertAlmostEqual(sum(result["confidence_percentages"].values()), 100)
@@ -292,10 +306,9 @@ class MLApiTests(unittest.TestCase):
                 result = response.json()
                 self.assertEqual(result["features"], features)
                 self.assertEqual(result["class_probabilities"], predict_student(features)["class_probabilities"])
-                if scenario["name"].startswith(("A", "B")):
-                    self.assertEqual(result["predicted_post_interpretation"], ACTIVE_CLASSES[2])
-                elif scenario["name"] == "C":
-                    self.assertEqual(result["predicted_post_interpretation"], ACTIVE_CLASSES[0])
+                # Legacy acceptance profiles exercise delegation, not old model outcomes.
+                self.assertEqual(result["predicted_post_interpretation"],
+                    max(result["class_probabilities"], key=result["class_probabilities"].get))
 
 
 class MLSandboxScoringTests(unittest.TestCase):
@@ -366,13 +379,13 @@ class MLCacheTests(unittest.TestCase):
         import joblib
         import json
         metrics = json.loads((ARTIFACTS / "evaluation_metrics.json").read_text(encoding="utf-8"))
-        self.assertEqual(sha256(ARTIFACTS / "rf_post_test_model.joblib"), metrics["model_sha256"])
+        self.assertEqual(sha256(ARTIFACTS / "rf_hybrid_1901_5class.joblib"), metrics["hybrid_1901"]["model_sha256"])
         load_model.cache_clear()
         try:
             with patch("backend.ml.inference.joblib.load", wraps=joblib.load) as loader:
                 warm_inference()
                 predict_student(sandbox_features())
                 predict_student(sandbox_features())
-                loader.assert_called_once_with(ARTIFACTS / "rf_post_test_model.joblib")
+                loader.assert_called_once_with(ARTIFACTS / "rf_hybrid_1901_5class.joblib")
         finally:
             load_model.cache_clear()

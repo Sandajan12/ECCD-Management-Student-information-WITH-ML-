@@ -12,15 +12,18 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.utils.validation import check_is_fitted
 
-from backend.ml.common import ACTIVE_CLASSES, ARTIFACTS, CATEGORICAL_FEATURES, FEATURES, NUMERIC_FEATURES
+from backend.ml.common import ARTIFACTS, CATEGORICAL_FEATURES, FEATURES, NUMERIC_FEATURES
 from backend.ml.prescriptions import recommend
+
+MODEL_PATH = ARTIFACTS / "rf_hybrid_1901_5class.joblib"
+MODEL_CLASSES = ["Delay", "Slight Delay", "Average", "Slight Advance", "Highly Advance"]
 
 
 @lru_cache(maxsize=4)
-def load_model(model_path: Path = ARTIFACTS / "rf_post_test_model.joblib") -> dict:
+def load_model(model_path: Path = MODEL_PATH) -> dict:
     bundle = joblib.load(model_path)
-    if bundle["metadata"]["features"] != FEATURES or set(bundle["pipeline"].classes_) != set(ACTIVE_CLASSES):
-        raise ValueError("The model does not match the supported 18-feature, three-class contract")
+    if bundle["metadata"]["features"] != FEATURES or set(bundle["pipeline"].classes_) != set(MODEL_CLASSES):
+        raise ValueError("The model does not match the supported 18-feature, five-class contract")
     classifier = getattr(bundle["pipeline"], "named_steps", {}).get("classifier")
     fitted = getattr(classifier, "calibrated_classifiers_", [])
     if not isinstance(classifier, CalibratedClassifierCV) or classifier.method != "sigmoid" or not fitted:
@@ -40,11 +43,11 @@ def load_guides() -> dict:
 
 
 def warm_inference() -> None:
-    load_model(ARTIFACTS / "rf_post_test_model.joblib")
+    load_model(MODEL_PATH)
     load_guides()
 
 
-def predict_student(student: dict, model_path: Path = ARTIFACTS / "rf_post_test_model.joblib") -> dict:
+def predict_student(student: dict, model_path: Path = MODEL_PATH) -> dict:
     """Load only trusted locally generated joblib artifacts (pickle-based format)."""
     missing = set(FEATURES) - set(student)
     if missing:

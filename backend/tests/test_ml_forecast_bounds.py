@@ -72,7 +72,7 @@ class ForecastInferenceTests(unittest.TestCase):
                 # Deliberately compare to inference, without requiring an Average outcome.
                 self.assertEqual(result["predicted_post_interpretation"], max(raw, key=raw.get))
         metrics = json.loads((ARTIFACTS / "evaluation_metrics.json").read_text(encoding="utf-8"))
-        self.assertEqual(sha256(ARTIFACTS / "rf_post_test_model.joblib"), metrics["model_sha256"])
+        self.assertEqual(sha256(ARTIFACTS / "rf_hybrid_1901_5class.joblib"), metrics["hybrid_1901"]["model_sha256"])
 
     def test_valid_sandbox_ages_outside_training_range_are_not_blocked(self):
         for months in (36, 44, 58, 71):
@@ -94,13 +94,13 @@ class ForecastInferenceTests(unittest.TestCase):
         # The wrapper must delegate to predict_proba rather than inspect fitted bounds.
         # The real estimator retains its own saved calibration metadata unchanged.
         pipeline = SimpleNamespace(classes_=self.bundle["pipeline"].classes_,
-                                   predict_proba=Mock(return_value=np.array([[0.2, 0.3, 0.5]])))
+                                   predict_proba=Mock(return_value=np.array([[0.2, 0.1, 0.15, 0.25, 0.3]])))
         with patch("backend.ml.inference.load_model", return_value={**self.bundle, "pipeline": pipeline}):
             result = ml.prediction_response(MLFeatures(**maximum_profile(44)), {"gm_pre_di_kaya_items": "2"})
         pipeline.predict_proba.assert_called_once()
         self.assertEqual(result["prediction_status"], "available")
         self.assertIsNone(result["support_reason"])
-        self.assertEqual(list(result["class_probabilities"].values()), [0.2, 0.3, 0.5])
+        self.assertEqual(list(result["class_probabilities"].values()), [0.2, 0.1, 0.15, 0.25, 0.3])
         self.assertEqual(result["interventions"][0]["di_kaya_items"], [2])
 
     def test_age_outside_training_range_keeps_forecast_guides_and_parent_projection(self):
