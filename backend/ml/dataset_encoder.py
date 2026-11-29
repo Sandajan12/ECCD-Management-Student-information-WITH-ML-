@@ -25,6 +25,7 @@ COLUMNS = ["record_id", "learner_hash", *FEATURES, TARGET, "source"]
 EDUCATIONS = {v.casefold(): v for v in ("Elementary", "High School", "Vocational", "College")}
 HASH_PATTERN = re.compile(r"[0-9a-f]{64}")
 MAX_CSV_BYTES = 5 * 1024 * 1024
+HISTORICAL_401_NOTICE = "The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server."
 
 
 class DatasetUnavailable(ValueError):
@@ -185,7 +186,11 @@ def read_base_csv(content: str) -> list[dict]:
 def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: str | None = None) -> tuple[list[dict], DatasetSummary]:
     options = options or DatasetOptions()
     base = read_base_csv(base_csv) if base_csv is not None else []
-    historical = historical_records() if options.include_historical_401 else []
+    historical_401_available = all((DATA / name).is_file() for name in (
+        "real_401_paired.csv", "real_401_audit.json", "real_401_identity_hashes.json",
+    ))
+    include_historical = options.include_historical_401 and historical_401_available
+    historical = historical_records() if include_historical else []
     with db.no_autoflush:
         current, incomplete = database_records(db)
     groups = [(row, "historical_real_count") for row in historical]
@@ -197,7 +202,7 @@ def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: 
                "historical_real_count" if row["record_id"] == record_hash(row["learner_hash"], "historical") else "new_db_real_count")
         if key == "synthetic_count" and not options.include_synthetic_1500:
             continue
-        if key == "historical_real_count" and not options.include_historical_401:
+        if key == "historical_real_count" and not include_historical:
             continue
         groups.append((row, key))
     counts = {label: dict(new_db_real_count=0, historical_real_count=0, synthetic_count=0, real_count=0, total_rows=0) for label in LABELS}
@@ -219,7 +224,9 @@ def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: 
     missing = [label for label in LABELS if counts[label]["total_rows"] == 0]
     summary = DatasetSummary(**totals, total_rows=len(unique), skipped_incomplete_count=incomplete,
                              skipped_duplicate_count=duplicates, category_counts=counts,
-                             missing_categories=missing, single_class_warning=len(missing) > 3)
+                             missing_categories=missing, single_class_warning=len(missing) > 3,
+                             historical_401_available=historical_401_available,
+                             historical_401_notice=None if historical_401_available else HISTORICAL_401_NOTICE)
     return list(unique.values()), summary
 
 

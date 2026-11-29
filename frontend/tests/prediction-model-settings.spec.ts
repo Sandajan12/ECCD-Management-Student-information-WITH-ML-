@@ -34,7 +34,12 @@ const teacher: SessionUser = {
   section_name: "Test Section",
   allow_eccd_question_management: false,
 };
-function summary(historical: boolean, synthetic: boolean): DatasetSummary {
+function summary(
+  historical: boolean,
+  synthetic: boolean,
+  historicalAvailable = true,
+): DatasetSummary {
+  historical = historical && historicalAvailable;
   const category_counts = Object.fromEntries(
     categories.map((category) => {
       const newCount = category === "Average" ? 2 : 0;
@@ -53,6 +58,10 @@ function summary(historical: boolean, synthetic: boolean): DatasetSummary {
     }),
   ) as DatasetSummary["category_counts"];
   return {
+    historical_401_available: historicalAvailable,
+    historical_401_notice: historicalAvailable
+      ? null
+      : "The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server.",
     new_db_real_count: 2,
     historical_real_count: historical ? 401 : 0,
     synthetic_count: synthetic ? 1500 : 0,
@@ -106,7 +115,7 @@ function model(id: string, active = false): RegisteredModel {
     },
   };
 }
-async function setup(page: Page, user = chairman) {
+async function setup(page: Page, user = chairman, historicalAvailable = true) {
   let models = [model("baseline", true), model("candidate")];
   const requests: { path: string; method: string; body: string }[] = [];
   const errors: string[] = [];
@@ -122,6 +131,7 @@ async function setup(page: Page, user = chairman) {
       json = summary(
         url.searchParams.get("include_historical_401") !== "false",
         url.searchParams.get("include_synthetic_1500") !== "false",
+        historicalAvailable,
       );
     } else if (url.pathname === "/api/ml/dataset/export-updated") {
       const flags = request.postDataJSON() as {
@@ -132,6 +142,7 @@ async function setup(page: Page, user = chairman) {
         summary: summary(
           flags.include_historical_401,
           flags.include_synthetic_1500,
+          historicalAvailable,
         ),
         filename: "ames_eccd_training_dataset.csv",
         csv_content: "source,post_interpretation\nsynthetic,Average\n",
@@ -199,6 +210,71 @@ async function setup(page: Page, user = chairman) {
   await mockSession(page, user);
   return { requests, errors };
 }
+
+test("offline historical archive disables only its source and keeps five-category CSV export available", async ({
+  page,
+}) => {
+  const { requests, errors } = await setup(page, chairman, false);
+  await page.goto("/chairman/settings");
+  const section = page.getByRole("region", {
+    name: "Prediction Model Configuration",
+    exact: true,
+  });
+  const historical = section.getByRole("checkbox", {
+    name: "Include 401 historical real student records",
+    exact: true,
+  });
+  const downloadButton = section.getByRole("button", {
+    name: "Add Students & Download Updated CSV",
+  });
+  await expect(historical).not.toBeChecked();
+  await expect(historical).toBeDisabled();
+  await expect(
+    section.getByText("Stored offline for data privacy", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    section.getByText(
+      "The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  const table = section.getByRole("table", {
+    name: "Live 5-Category Count Table",
+  });
+  for (const category of categories)
+    await expect(
+      table.getByRole("rowheader", { name: category, exact: true }),
+    ).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Total / })).toHaveText(
+    "Total2015001502",
+  );
+  await expect(downloadButton).toBeEnabled();
+  const download = page.waitForEvent("download");
+  await downloadButton.click();
+  expect((await download).suggestedFilename()).toBe(
+    "ames_eccd_training_dataset.csv",
+  );
+  const exports = requests.filter(
+    (request) => request.path === "/api/ml/dataset/export-updated",
+  );
+  expect(exports).toHaveLength(1);
+  expect(JSON.parse(exports[0].body)).toEqual({
+    include_historical_401: false,
+    include_synthetic_1500: true,
+  });
+  await page.reload();
+  await expect(historical).not.toBeChecked();
+  await expect(historical).toBeDisabled();
+  await expect(downloadButton).toBeEnabled();
+  expect(
+    requests.filter(
+      (request) => request.path === "/api/ml/dataset/export-updated",
+    ),
+  ).toHaveLength(1);
+  await expectNoStoredCredentials(page);
+  expect(errors).toEqual([]);
+});
 
 test("Chairman prediction configuration exports, trains, inspects, applies and confirms inactive deletion", async ({
   page,

@@ -114,6 +114,7 @@ def delete_registered_model(model_id: str, user: User = Depends(verify_role(["ad
 @router.get("/dataset/preview", response_model=DatasetSummary)
 def dataset_preview(response: Response, include_historical_401: bool = True, include_synthetic_1500: bool = True,
                     db: Session = Depends(get_db), user: User = Depends(verify_role(["admin", "super-admin"]))):
+    """Missing offline archives are reported in the summary; corrupt assets still fail."""
     response.headers["Cache-Control"] = "no-store"
     try:
         _, summary = build_dataset(db, DatasetOptions(include_historical_401=include_historical_401,
@@ -128,7 +129,7 @@ def dataset_preview(response: Response, include_historical_401: bool = True, inc
 async def dataset_export(request: Request, response: Response, include_historical_401: bool = Form(True),
                          include_synthetic_1500: bool = Form(True), base_csv: UploadFile | None = File(None),
                          db: Session = Depends(get_db), user: User = Depends(verify_role(["admin", "super-admin"]))):
-    """JSON flags, or form flags with an optional prior encoder CSV in base_csv."""
+    """JSON/form flags and optional base_csv; missing offline archives are omitted with a notice."""
     response.headers["Cache-Control"] = "no-store"
     try:
         options = (DatasetOptions.model_validate(await request.json())

@@ -117,6 +117,8 @@ def test_flags_counts_categories_privacy_and_read_only(cohort, historical, synth
     assert set(statements) == {"SELECT"}
     assert summary.total_rows == expected == len(rows)
     assert summary.new_db_real_count == new_count
+    assert summary.historical_401_available is True
+    assert summary.historical_401_notice is None
     assert summary.historical_real_count == (401 if historical else 0)
     assert summary.synthetic_count == (1500 if synthetic_enabled else 0)
     assert summary.skipped_incomplete_count == 3
@@ -195,9 +197,11 @@ def test_historical_index_failure_is_closed_and_optional(cohort):
     with pytest.raises(encoder.DatasetUnavailable):
         encoder.build_dataset(db)
     index.unlink()
-    with pytest.raises(encoder.DatasetUnavailable):
-        encoder.build_dataset(db)
-    assert encoder.build_dataset(db, DatasetOptions(include_historical_401=False))[1].total_rows == 1506
+    _, summary = encoder.build_dataset(db)
+    assert summary.total_rows == 1506 and summary.historical_real_count == 0
+    assert summary.historical_401_available is False
+    assert summary.historical_401_notice == encoder.HISTORICAL_401_NOTICE
+    assert encoder.build_dataset(db, DatasetOptions(include_historical_401=False))[1] == summary
 
 
 @pytest.fixture
@@ -242,11 +246,60 @@ def test_endpoints_require_staff_and_match_download_summary(client):
     assert client.get("/api/ml/dataset/preview?include_historical_401=invalid").status_code == 422
     assert client.post(export, data={"include_historical_401": "invalid"}).status_code == 422
     assert client.post(export, json={"include_historical_401": "invalid"}).status_code == 422
-    cohort_path = encoder.DATA / "real_401_identity_hashes.json"
-    cohort_path.unlink()
-    unavailable = client.get("/api/ml/dataset/preview")
-    assert unavailable.status_code == 503 and str(cohort_path) not in unavailable.text
-    assert client.post(export).status_code == 503
+
+
+@pytest.mark.parametrize("missing", ["real_401_paired.csv", "real_401_audit.json", "real_401_identity_hashes.json", "all"])
+def test_offline_archive_preview_and_exports_keep_db_and_synthetic_rows(client, missing):
+    session, app, db = client
+    previous_rows, _ = encoder.build_dataset(db)
+    previous_csv = encoder.dataset_csv(previous_rows)
+    for name in ("real_401_paired.csv", "real_401_audit.json", "real_401_identity_hashes.json"):
+        if missing in (name, "all"):
+            (encoder.DATA / name).unlink()
+    notice = "The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server."
+    for role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        app.dependency_overrides[get_current_user] = lambda: User(user_id=1, role=role)
+        for historical in (True, False):
+            preview = session.get("/api/ml/dataset/preview", params={"include_historical_401": historical})
+            assert preview.status_code == 200, preview.text
+            assert preview.headers["cache-control"] == "no-store"
+            summary = preview.json()
+            assert summary["historical_401_available"] is False
+            assert summary["historical_401_notice"] == notice
+            assert summary["historical_real_count"] == 0
+            assert summary["new_db_real_count"] == 6
+            assert summary["synthetic_count"] == 1500
+            assert summary["total_rows"] == 1506
+            assert not summary["missing_categories"] and not summary["single_class_warning"]
+            assert len(summary["category_counts"]) == 5
+            assert all(counts["historical_real_count"] == 0 and counts["synthetic_count"] == 300
+                       for counts in summary["category_counts"].values())
+            assert str(encoder.DATA) not in preview.text
+        for request in ({}, {"json": {}}, {"data": {"include_historical_401": "true"},
+                        "files": {"base_csv": ("previous.csv", previous_csv, "text/csv")}}):
+            exported = session.post("/api/ml/dataset/export-updated", **request)
+            assert exported.status_code == 200, exported.text
+            assert exported.headers["cache-control"] == "no-store"
+            result = exported.json()
+            assert result["summary"]["historical_401_available"] is False
+            assert result["summary"]["historical_401_notice"] == notice
+            assert result["summary"]["historical_real_count"] == 0
+            assert result["summary"]["total_rows"] == 1506
+            assert len(list(csv.DictReader(StringIO(result["csv_content"])))) == 1506
+            assert all(row["record_id"] != encoder.record_hash(row["learner_hash"], "historical")
+                       for row in csv.DictReader(StringIO(result["csv_content"])))
+    db_only = session.post("/api/ml/dataset/export-updated", json={"include_synthetic_1500": False})
+    assert db_only.status_code == 200 and db_only.json()["summary"]["total_rows"] == 6
+
+
+def test_present_but_corrupt_archive_still_returns_503(client):
+    session, app, _ = client
+    app.dependency_overrides[get_current_user] = lambda: User(user_id=1, role=UserRole.SUPER_ADMIN)
+    index = encoder.DATA / "real_401_identity_hashes.json"
+    index.write_text("{}")
+    for response in (session.get("/api/ml/dataset/preview"), session.post("/api/ml/dataset/export-updated")):
+        assert response.status_code == 503
+        assert str(encoder.DATA) not in response.text
 
 
 def test_base_csv_over_json_limit_passes_middleware(client):

@@ -39,6 +39,8 @@ interface CategoryCounts {
   total_rows: number;
 }
 export interface DatasetSummary {
+  historical_401_available: boolean;
+  historical_401_notice: string | null;
   new_db_real_count: number;
   historical_real_count: number;
   synthetic_count: number;
@@ -124,6 +126,9 @@ export default function PredictionModelConfiguration() {
     /single[- ]class|100% Average|only '.+' outcomes \(1 category\)|at least (?:two|2) categories|requires (?:examples across )?multiple categories/i.test(
       error,
     );
+  const historicalUnavailable = preview?.historical_401_available === false;
+  const includeHistorical401 =
+    values.include_historical_401 && !historicalUnavailable;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -131,7 +136,7 @@ export default function PredictionModelConfiguration() {
     setPreviewError("");
     API.get<DatasetSummary>("/api/ml/dataset/preview", {
       params: {
-        include_historical_401: values.include_historical_401,
+        include_historical_401: includeHistorical401,
         include_synthetic_1500: values.include_synthetic_1500,
       },
       signal: controller.signal,
@@ -146,11 +151,7 @@ export default function PredictionModelConfiguration() {
         if (!controller.signal.aborted) setPreviewLoading(false);
       });
     return () => controller.abort();
-  }, [
-    values.include_historical_401,
-    values.include_synthetic_1500,
-    previewRefresh,
-  ]);
+  }, [includeHistorical401, values.include_synthetic_1500, previewRefresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -198,7 +199,7 @@ export default function PredictionModelConfiguration() {
         const { data } = await API.post<DatasetExport>(
           "/api/ml/dataset/export-updated",
           {
-            include_historical_401: values.include_historical_401,
+            include_historical_401: includeHistorical401,
             include_synthetic_1500: values.include_synthetic_1500,
           },
           { timeout: 120000 },
@@ -348,8 +349,8 @@ export default function PredictionModelConfiguration() {
           <FormControlLabel
             control={
               <Checkbox
-                checked={values.include_historical_401}
-                disabled={busy === "export"}
+                checked={includeHistorical401}
+                disabled={busy === "export" || historicalUnavailable}
                 onChange={(_, checked) =>
                   change({ ...values, include_historical_401: checked })
                 }
@@ -357,6 +358,12 @@ export default function PredictionModelConfiguration() {
             }
             label="Include 401 historical real student records"
           />
+          {historicalUnavailable && (
+            <Box sx={{ color: "text.secondary", fontSize: "0.75rem", mb: 1 }}>
+              <p>Stored offline for data privacy</p>
+              <p>{preview.historical_401_notice}</p>
+            </Box>
+          )}
           <FormControlLabel
             control={
               <Checkbox

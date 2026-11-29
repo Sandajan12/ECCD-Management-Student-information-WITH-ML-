@@ -1101,7 +1101,10 @@ evaluation history, permission masking, official scoring and durable drafts.
 
 Chairman Settings ends with **Prediction Model Configuration**, containing
 dataset encoding/export and model training/registry panels. Both dataset source
-checkboxes default true; each change requests a fresh cancellable preview, with
+checkboxes default true; an unavailable offline historical archive automatically
+unchecks/disables its option and shows a subtle privacy notice, leaving the
+five-category table and manual CSV export available. The saved source preference
+is preserved. Each change requests a fresh cancellable preview, with
 all five category/origin counts and incomplete/duplicate totals. Single-class or
 missing-category previews warn against all-Average training and recommend the
 1,500-row synthetic baseline. Export posts the selected flags and downloads the
@@ -1239,9 +1242,17 @@ Same-name identity collisions remain the historical deduplication limitation.
 Hashes and feature rows remain private learner microdata, with no names, LRNs,
 parent names or birthdates. `audit_real_401` additionally writes ignored
 `data/real_401_identity_hashes.json`, aligned with and bound to the unchanged
-historical CSV checksum. Provision this index alongside the private CSV/audit;
-missing/inconsistent historical assets produce 503 when requested, never a
-silently reduced cohort. Historical cached out-of-norm observations remain
+historical CSV checksum. Private archives remain offline on authorized school
+storage and need not be provisioned on public cloud servers. If the CSV, audit or
+hash index is absent, preview/export return 200 with
+`historical_401_available=false`, `historical_real_count=0` and
+`historical_401_notice="The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server."`
+in the existing summary. This also excludes historical rows in an uploaded base
+CSV, while eligible DB and selected synthetic rows remain available. Availability
+is checked independently of the source flags, so disabling the option retains the
+offline status/notice. Present files still require checksum/schema validation when
+selected; inconsistent assets return 503. Available archives report true/null
+status/notice. Historical cached out-of-norm observations remain
 unchanged. Synthetic rows reuse the independent seed-42 generator (300/category).
 
 Prior encoder CSVs are allowlist/value validated; identity hashes deduplicate

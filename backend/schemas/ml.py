@@ -25,6 +25,8 @@ class DatasetCategoryCounts(BaseModel):
 
 
 class DatasetSummary(BaseModel):
+    historical_401_available: bool
+    historical_401_notice: str | None
     new_db_real_count: int
     historical_real_count: int
     synthetic_count: int
