@@ -170,7 +170,9 @@ backend/assets/templates/*.xls
 
 # 11. ML Raw Datasets, Benchmarks & Learner Microdata
 backend/ml/raw_data/
-backend/ml/data/
+backend/ml/data/*
+# Explicitly approved frozen baseline; every other dataset stays private.
+!backend/ml/data/hybrid_1901_5class.csv
 backend/ml/artifacts/real_beneficiary_benchmark.csv
 backend/ml/artifacts/real_beneficiary_interventions.json
 backend/ml/artifacts/dataset_audit.json

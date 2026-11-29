@@ -60,7 +60,8 @@ assets/templates/*.xls
 
 # Sensitive Research Datasets, Microdata & Beneficiary Acceptance Tests
 ml/raw_data/
-ml/data/
+ml/data/*
+!ml/data/hybrid_1901_5class.csv
 ml/artifacts/real_beneficiary_benchmark.csv
 ml/artifacts/real_beneficiary_interventions.json
 ml/artifacts/dataset_audit.json

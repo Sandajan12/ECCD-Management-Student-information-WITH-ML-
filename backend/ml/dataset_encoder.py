@@ -24,8 +24,10 @@ from backend.utils.eccd_scorer import scoring_data
 COLUMNS = ["record_id", "learner_hash", *FEATURES, TARGET, "source"]
 EDUCATIONS = {v.casefold(): v for v in ("Elementary", "High School", "Vocational", "College")}
 HASH_PATTERN = re.compile(r"[0-9a-f]{64}")
+FIXED_ID_PATTERN = re.compile(r"(student|synthetic)_([1-9][0-9]*)")
+BASELINE_SHA256 = "382eca0a14355b090e6d54a0bb0a5dc0351dbb02c16d5b04d4cc1e4f736465db"
 MAX_CSV_BYTES = 5 * 1024 * 1024
-HISTORICAL_401_NOTICE = "The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server."
+HISTORICAL_401_NOTICE = "The historical student archive and frozen 1,901-row baseline are unavailable on this server."
 
 
 class DatasetUnavailable(ValueError):
@@ -57,10 +59,15 @@ def record_hash(identity: str, origin: str) -> str:
 
 def encode_row(values: dict, identity: str, *, historical: bool = False) -> dict:
     features = MLFeatures.model_validate({key: None if pd.isna(values.get(key)) else values[key] for key in FEATURES}).model_dump()
+    fixed = FIXED_ID_PATTERN.fullmatch(identity)
+    fixed_valid = fixed is not None and (
+        (fixed[1] == "student" and historical and values["source"] == "real" and int(fixed[2]) <= 401)
+        or (fixed[1] == "synthetic" and values["source"] == "synthetic" and int(fixed[2]) <= 1500)
+    )
     if (features["pre_total_scaled"] != sum(features[f"{prefix}_pre_scaled"] for prefix, _ in DOMAINS.values())
             or features["pre_delayed_domains_count"] != sum(features[f"{prefix}_pre_scaled"] <= 6 for prefix, _ in DOMAINS.values())
             or values[TARGET] not in LABELS or values["source"] not in ("real", "synthetic")
-            or not HASH_PATTERN.fullmatch(identity)):
+            or not (HASH_PATTERN.fullmatch(identity) or fixed_valid)):
         raise ValueError("Invalid encoded row (values withheld).")
     if not historical:
         table = scoring_data[bracket(features["age_months_pre"])]
@@ -74,8 +81,17 @@ def encode_row(values: dict, identity: str, *, historical: bool = False) -> dict
 
 
 def historical_records() -> list[dict]:
-    """Hash index is row-aligned and bound to the original, unmodified CSV."""
+    """Use the private index when present; otherwise use the frozen baseline order."""
     try:
+        if not (DATA / "real_401_identity_hashes.json").is_file():
+            content = (DATA / "hybrid_1901_5class.csv").read_bytes()
+            if hashlib.sha256(content).hexdigest() != BASELINE_SHA256:
+                raise ValueError("Frozen baseline checksum mismatch")
+            frame = pd.read_csv(StringIO(content.decode("utf-8")))
+            if (len(frame) != 1901 or frame["source"].value_counts().to_dict() != {"synthetic": 1500, "real": 401}):
+                raise ValueError("Unexpected frozen baseline composition")
+            real = frame.loc[frame["source"] == "real"].to_dict("records")
+            return [encode_row(row, f"student_{i}", historical=True) for i, row in enumerate(real, 1)]
         path = DATA / "real_401_paired.csv"
         frame = load_real(path, DATA / "real_401_audit.json")
         index = json.loads((DATA / "real_401_identity_hashes.json").read_text(encoding="utf-8"))
@@ -85,15 +101,14 @@ def historical_records() -> list[dict]:
             raise ValueError("Invalid historical identity index")
         return [encode_row(row, identity, historical=True) for row, identity in zip(frame.to_dict("records"), hashes)]
     except (OSError, ValueError, KeyError, TypeError):
-        raise DatasetUnavailable("Verified historical CSV/audit/hash index unavailable. Run backend.ml.audit_real_401 with the private corpus, or disable include_historical_401.") from None
+        raise DatasetUnavailable("Verified historical archive or frozen baseline unavailable or inconsistent; disable include_historical_401 or restore the verified assets.") from None
 
 
 @lru_cache(maxsize=1)
 def synthetic_records() -> tuple[dict, ...]:
     tables = json.loads(TABLE_PATH.read_text(encoding="utf-8"))
     rows = build_synthetic(tables).to_dict("records")
-    return tuple(encode_row(row, hashlib.sha256(f"ames:synthetic:seed42:v1:{i}".encode()).hexdigest())
-                 for i, row in enumerate(rows))
+    return tuple(encode_row(row, f"synthetic_{i}") for i, row in enumerate(rows, 1))
 
 
 def database_records(db: Session) -> tuple[list[dict], int]:
@@ -169,6 +184,10 @@ def read_base_csv(content: str) -> list[dict]:
         if reader.fieldnames is None or len(reader.fieldnames) != len(COLUMNS) or set(reader.fieldnames) != set(COLUMNS):
             raise ValueError("Unexpected columns")
         rows = []
+        legacy_synthetic_ids = {
+            hashlib.sha256(f"ames:synthetic:seed42:v1:{i}".encode()).hexdigest(): f"synthetic_{i + 1}"
+            for i in range(1500)
+        }
         for row in reader:
             if set(row) != set(COLUMNS) or any(value is None for value in row.values()):
                 raise ValueError("Invalid row")
@@ -177,6 +196,8 @@ def read_base_csv(content: str) -> list[dict]:
                                  row["learner_hash"], historical=historical)
             if encoded["record_id"] != row["record_id"]:
                 raise ValueError("Invalid record hash")
+            if row["source"] == "synthetic" and row["learner_hash"] in legacy_synthetic_ids:
+                encoded = encode_row(encoded, legacy_synthetic_ids[row["learner_hash"]])
             rows.append(encoded)
         return rows
     except (ValueError, TypeError, KeyError, csv.Error):
@@ -186,9 +207,13 @@ def read_base_csv(content: str) -> list[dict]:
 def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: str | None = None) -> tuple[list[dict], DatasetSummary]:
     options = options or DatasetOptions()
     base = read_base_csv(base_csv) if base_csv is not None else []
-    historical_401_available = all((DATA / name).is_file() for name in (
+    private_available = all((DATA / name).is_file() for name in (
         "real_401_paired.csv", "real_401_audit.json", "real_401_identity_hashes.json",
     ))
+    historical_401_available = private_available or (
+        not (DATA / "real_401_identity_hashes.json").is_file()
+        and (DATA / "hybrid_1901_5class.csv").is_file()
+    )
     include_historical = options.include_historical_401 and historical_401_available
     historical = historical_records() if include_historical else []
     with db.no_autoflush:
@@ -197,6 +222,7 @@ def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: 
     groups += [(row, "new_db_real_count") for row in current]
     if options.include_synthetic_1500:
         groups += [(row, "synthetic_count") for row in synthetic_records()]
+    replaced_historical = 0
     for row in base:
         key = ("synthetic_count" if row["source"] == "synthetic" else
                "historical_real_count" if row["record_id"] == record_hash(row["learner_hash"], "historical") else "new_db_real_count")
@@ -204,10 +230,14 @@ def build_dataset(db: Session, options: DatasetOptions | None = None, base_csv: 
             continue
         if key == "historical_real_count" and not include_historical:
             continue
+        if key == "historical_real_count" and historical:
+            # The complete fixed cohort replaces historical snapshots, including legacy hashes.
+            replaced_historical += 1
+            continue
         groups.append((row, key))
     counts = {label: dict(new_db_real_count=0, historical_real_count=0, synthetic_count=0, real_count=0, total_rows=0) for label in LABELS}
     totals = dict(new_db_real_count=0, historical_real_count=0, synthetic_count=0)
-    unique, duplicates = {}, 0
+    unique, duplicates = {}, replaced_historical
     for row, key in groups:
         identity = row["learner_hash"]
         if identity in unique:

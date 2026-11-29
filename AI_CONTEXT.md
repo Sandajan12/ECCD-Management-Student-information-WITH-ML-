@@ -1101,7 +1101,7 @@ evaluation history, permission masking, official scoring and durable drafts.
 
 Chairman Settings ends with **Prediction Model Configuration**, containing
 dataset encoding/export and model training/registry panels. Both dataset source
-checkboxes default true; an unavailable offline historical archive automatically
+checkboxes default true; if neither the private archive nor frozen baseline is available, the UI automatically
 unchecks/disables its option and shows a subtle privacy notice, leaving the
 five-category table and manual CSV export available. The saved source preference
 is preserved. Each change requests a fresh cancellable preview, with
@@ -1233,31 +1233,51 @@ preserved, with the existing prediction demographic mapping shared by the encode
 
 CSV columns are only `record_id`, `learner_hash`, the exact ordered 18 `FEATURES`,
 `post_interpretation` (five exact short labels) and `source` (real/synthetic).
-Real hashes use SHA-256 of a versioned prefix plus the audit's normalized
+DB hashes use SHA-256 of a versioned prefix plus the audit's normalized
 surname-first full name, matching current workbook naming; LRNs are never used.
+The existing `learner_hash` column also accepts fixed `student_1` through
+`student_401` historical labels and `synthetic_1` through `synthetic_1500` labels.
+These labels are identifiers only and never model features. Legacy hashed
+exports remain readable; known legacy synthetic hashes normalize to fixed labels.
 `record_id` additionally hashes the learner hash with a versioned origin
 (historical, DB-origin real or synthetic), distinguishing prior-export origins
 without exposing identities; `learner_hash` remains the cross-source dedup key.
 Same-name identity collisions remain the historical deduplication limitation.
-Hashes and feature rows remain private learner microdata, with no names, LRNs,
+Hashes and feature rows remain learner microdata, with no names, LRNs,
 parent names or birthdates. `audit_real_401` additionally writes ignored
 `data/real_401_identity_hashes.json`, aligned with and bound to the unchanged
 historical CSV checksum. Private archives remain offline on authorized school
-storage and need not be provisioned on public cloud servers. If the CSV, audit or
-hash index is absent, preview/export return 200 with
+storage and need not be provisioned on public cloud servers. The user explicitly
+authorized tracking only the immutable `data/hybrid_1901_5class.csv` baseline
+(SHA-256 `382eca0a14355b090e6d54a0bb0a5dc0351dbb02c16d5b04d4cc1e4f736465db`).
+When the private hash index is absent, read its 401 `source=real` rows in their
+fixed original order, preserving all observations and assigning `student_1` to
+`student_401`. Report availability true and include 401 historical rows when
+selected. The independently generated synthetic anchor uses stable
+`synthetic_1` to `synthetic_1500` labels. In fallback mode, name-based deduplication
+applies only among DB-origin records; no historical identity mapping is inferred,
+so a historical learner later enrolled in the DB may appear in both cohorts.
+This publication exception is not a certification of anonymity. All other data
+files, identity sidecars, raw workbooks and `.local` files remain ignored.
+If neither a complete private archive nor the fallback baseline is available,
+preview/export return 200 with
 `historical_401_available=false`, `historical_real_count=0` and
-`historical_401_notice="The 401 historical student archive is stored offline on authorized school storage for data privacy and is not hosted on the public cloud server."`
+`historical_401_notice="The historical student archive and frozen 1,901-row baseline are unavailable on this server."`
 in the existing summary. This also excludes historical rows in an uploaded base
 CSV, while eligible DB and selected synthetic rows remain available. Availability
 is checked independently of the source flags, so disabling the option retains the
 offline status/notice. Present files still require checksum/schema validation when
 selected; inconsistent assets return 503. Available archives report true/null
-status/notice. Historical cached out-of-norm observations remain
+status/notice. An existing private index still requires the verified private
+CSV/audit; corrupt requested private assets or a mismatched baseline checksum
+fail with 503, without fallback from corruption. Historical cached out-of-norm observations remain
 unchanged. Synthetic rows reuse the independent seed-42 generator (300/category).
 
 Prior encoder CSVs are allowlist/value validated; identity hashes deduplicate
-historical, DB, synthetic and base rows. Fresh selected sources win over matching
-base snapshots; historical cached rows win over matching DB rows. Previous
+DB and base rows. Fresh selected sources win over matching
+base snapshots; the complete historical cohort replaces historical base snapshots
+without comparing identities. With the private index present, historical cached
+rows still win over matching DB rows. Previous
 nonhistorical real rows absent from the current eligible DB cohort are retained
 and counted under `new_db_real_count` (DB-origin real rows). Source flags also
 filter base rows using the origin-bound record hash, so DB-only base exports
@@ -1269,9 +1289,11 @@ Focused tests: `backend/tests/test_dataset_encoder.py` and
 
 ### Isolated five-category hybrid dataset
 
-`backend/ml/build_hybrid_1901.py` generates ignored
+`backend/ml/build_hybrid_1901.py` generates
 `backend/ml/data/synthetic_1500_5class.csv`, `hybrid_1901_5class.csv` and
-`hybrid_1901_5class_audit.json`. Run with
+`hybrid_1901_5class_audit.json`. Only the frozen hybrid CSV is tracked by explicit
+authorization; the synthetic CSV and audit remain ignored. Preserve the hybrid
+CSV byte-for-byte; a regenerated variant must not replace the frozen baseline. Run with
 `uv run --no-project --python .venv312 python -m backend.ml.build_hybrid_1901`.
 The historical `dataset_builder.py` remains the old 29-real/three-class builder;
 do not use it to overwrite this dataset. This isolated builder does not train,
@@ -1305,7 +1327,8 @@ dataset. `audit_real_401.py` can rebuild it from the two ZIP/two XLSX corpus whe
 missing (31 readable workbooks, one invalid). Exact normalized name and the last
 complete occurrence define deduplication; ten source conflicts and two shared-LRN
 collisions remain limitations. Real CSV observations contain no names, LRNs,
-birthdates, IDs or source paths. They are still private learner microdata.
+birthdates, IDs or source paths. They remain learner microdata; the authorized
+hybrid CSV publication does not establish that these observations are anonymous.
 Real scaled/standard scores are preserved, not reverse-engineered into raw data.
 POST ages/raw scores are unavailable; handedness and household inputs remain
 missing for both sources, never fabricated. PRE ages include 15 outside norms;
@@ -1319,8 +1342,9 @@ POST columns, fit preprocessing on training folds only, and reserve real learner
 before tuning. This dataset does not itself establish leakage-free evaluation.
 Focused verification: `backend/tests/test_hybrid_1901.py` checks deterministic
 generation, all 1,500 rows against the tables, age/category ceilings and the real
-adapter checksum/schema contract. All datasets, local privacy helpers and raw
-workbooks remain ignored. The older `.privacy-audit.local` allowlist/model checks
+adapter checksum/schema contract. All datasets except the explicitly authorized
+frozen hybrid CSV, local privacy helpers and raw workbooks remain ignored.
+The older `.privacy-audit.local` allowlist/model checks
 describe the separate regression work and are not a gate pass for this builder.
 
 ### Standalone Random Forest and exact input contract

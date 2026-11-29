@@ -1,0 +1,2 @@
+# Preserve the frozen research baseline checksum across Windows and Linux checkouts.
+backend/ml/data/hybrid_1901_5class.csv -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
