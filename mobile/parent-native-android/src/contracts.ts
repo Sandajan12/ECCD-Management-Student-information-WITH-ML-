@@ -77,8 +77,9 @@ export interface Assessment {
 export interface Readiness { student_id: number; student_name: string; pre_complete: boolean; readiness_note: string; allow_parent_predictions: boolean; is_published: boolean; }
 export interface Baseline { domain: string; name: string; pre_scaled_score: number; tier: 'Delay' | 'Slight Delay' | 'Average'; }
 export interface Intervention extends Baseline { goal: string; home_activity: string; practice: string; scaffolding: string; review_days: number; success_check: string; source_url: string; }
+export type PostCategory = 'Delay' | 'Slight Delay' | 'Average' | 'Slight Advance' | 'Highly Advance';
 export interface Prediction {
-  student_id: number; prediction_status: 'available'; predicted_post_interpretation: string | null;
-  confidence_percentages: Record<string, number>; baseline_domains: Baseline[]; interventions: Intervention[];
+  student_id: number; prediction_status: 'available'; predicted_post_interpretation: PostCategory | null;
+  confidence_percentages: Record<PostCategory, number>; baseline_domains: Baseline[]; interventions: Intervention[];
   interpretation_note: string; research_notice: string;
 }

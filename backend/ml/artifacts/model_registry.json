@@ -1,0 +1,61 @@
+[
+  {
+    "model_id": "hybrid_1901_5class",
+    "model_name": "Original Hybrid 1901 Five-Class Random Forest",
+    "model_file": "rf_hybrid_1901_5class.joblib",
+    "created_at": "2026-11-26T13:29:26.823091Z",
+    "is_active": true,
+    "real_count": 401,
+    "synthetic_count": 1500,
+    "class_distribution": {
+      "Delay": 300,
+      "Slight Delay": 300,
+      "Average": 701,
+      "Slight Advance": 300,
+      "Highly Advance": 300
+    },
+    "metrics": {
+      "overall_oof_accuracy": 0.7664387164650184,
+      "macro_f1": 0.7504540343645428,
+      "weighted_f1": 0.766887266353424,
+      "real_student_accuracy": 0.9625935162094763,
+      "per_class": {
+        "Delay": {
+          "precision": 0.7012578616352201,
+          "recall": 0.7433333333333333,
+          "f1": 0.7216828478964401,
+          "support": 300
+        },
+        "Slight Delay": {
+          "precision": 0.5466666666666666,
+          "recall": 0.5466666666666666,
+          "f1": 0.5466666666666666,
+          "support": 300
+        },
+        "Average": {
+          "precision": 0.8685446009389671,
+          "recall": 0.7917261055634808,
+          "f1": 0.8283582089552238,
+          "support": 701
+        },
+        "Slight Advance": {
+          "precision": 0.74375,
+          "recall": 0.7933333333333333,
+          "f1": 0.7677419354838709,
+          "support": 300
+        },
+        "Highly Advance": {
+          "precision": 0.8549382716049383,
+          "recall": 0.9233333333333333,
+          "f1": 0.8878205128205128,
+          "support": 300
+        }
+      },
+      "calibration": {
+        "brier_score": 0.32814241476542877,
+        "log_loss": 0.6075471746286009,
+        "ece_10_bins": 0.04954276100359107
+      }
+    }
+  }
+]

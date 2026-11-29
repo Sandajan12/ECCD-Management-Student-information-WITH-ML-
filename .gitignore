@@ -8,6 +8,12 @@ backend/.local_home_photos/
 .env.*
 *.env
 !*.env.example
+credentials.json
+credentials.*.json
+secrets.json
+secrets.*.json
+*.jks
+*.keystore
 
 # Private keys and database certificates
 *.pem
@@ -78,6 +84,15 @@ frontend/playwright-report/
 frontend/playwright/.cache/
 dist/
 *.local
+scratch/
+tmp/
+temp/
+*.tmp
+*.zip
+*.apk
+/reco of panelists.jpg
+/.privacy-audit.local
+/.privacy-safe-paths.local
 
 # Generated caches, linters, and browser-test reports (test outputs only)
 .turbo/
@@ -179,6 +194,7 @@ backend/ml/artifacts/plots/hybrid_1901/*
 !backend/ml/artifacts/plots/hybrid_1901/06_probability_reliability.png
 !backend/ml/artifacts/plots/hybrid_1901/07_cv_accuracy.png
 backend/ml/artifacts/retraining_v2/
+backend/ml/artifacts/model_registry.lock
 backend/ml/artifacts/baseline_pre_missingness_weighting/
 backend/ml/.mplconfig/
 

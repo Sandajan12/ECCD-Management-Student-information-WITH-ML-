@@ -1097,6 +1097,165 @@ evaluation history, permission masking, official scoring and durable drafts.
 
 ## 11. Current ML service and verification
 
+### File-based model registry and explicit retraining
+
+Chairman Settings ends with **Prediction Model Configuration**, containing
+dataset encoding/export and model training/registry panels. Both dataset source
+checkboxes default true; each change requests a fresh cancellable preview, with
+all five category/origin counts and incomplete/duplicate totals. Single-class or
+missing-category previews warn against all-Average training and recommend the
+1,500-row synthetic baseline. Export posts the selected flags and downloads the
+returned CSV content as `ames_eccd_training_dataset.csv`, displaying the actual
+export summary. No base CSV selector is provided in this UI.
+
+Multipart requests to `/api/ml/models/retrain` and
+`/api/ml/dataset/export-updated` have a 5.5 MiB total request ceiling, including
+form overhead; each CSV retains its separate 5 MiB file limit. JSON and other
+requests retain the 50 KiB default unless an existing upload exception applies.
+
+Training accepts a file-picker/drop CSV up to 5 MiB, optional 120-character label
+and a default-enabled synthetic anchor. Requests use the existing RAM-token API
+client; backend validation errors are displayed without clearing inputs. File,
+label and checkbox drafts are owner-scoped and survive reload/offline failure;
+training, export, activation and deletion are manual only, without automatic
+replay. Training saves an inactive candidate; applying remains a separate action.
+Retraining returns HTTP 200 with the registered candidate. A success dialog shows
+its name, real/synthetic counts, OOF accuracy, macro F1 and nullable real-only
+accuracy, explicitly marking it Inactive. Close selects it in the inspector;
+Apply This Model Now activates that candidate and refreshes the registry.
+Training/export/activation failures show an accessible error dialog with the
+backend detail, including structured validation messages and network failures.
+Single-category failures include a synthetic-anchor tip and an enable button
+that saves the checkbox without submitting training. Inputs/files remain intact.
+Retraining validation reports the sole outcome or exact present-category counts
+and the five-sample minimum. Missing files/invalid options return descriptive
+422 detail; file/body limits return 413 detail without changing upload ceilings.
+Focused modal checks use the existing prediction-model Playwright configuration
+with `--grep 'retraining (error|success) modal'` and visit only
+`/super-admin/settings` (the canonical Chairman settings route).
+The inspector shows registry-specific OOF accuracy, macro F1, nullable real-only
+accuracy, Brier/log loss/10-bin ECE, source/category counts and Philippine-Time
+creation timestamp. Applied models have a green Applied badge and no Delete
+control in either list or inspector. Inactive deletion requires the named-model
+permanent-removal confirmation; confirmed mutations refresh the registry.
+The selected training CSV persists only in its owner-scoped IndexedDB file
+draft; returned export content and registry responses remain in RAM. CSV files
+contain private pseudonymous microdata despite omitting direct PII.
+
+Focused UI verification uses only
+`pnpm.cmd --dir frontend exec playwright test --config playwright/playwright.prediction-model.config.ts`.
+This configuration selects only `tests/prediction-model-settings.spec.ts`, with
+desktop/mobile projects and a tablet-width Settings check. It mocks API data and
+RAM session restoration, visits only `/chairman/settings` and
+`/teacher/ml-insights`, and does not establish production JWT acceptance, real
+dataset extraction, actual retraining or hosted registry persistence.
+
+`backend/ml/artifacts/model_registry.json` is the runtime source for the applied
+model, initially `rf_hybrid_1901_5class.joblib`. Registry entries include UTC
+creation timestamps, real/synthetic counts, all five category counts, pooled
+OOF accuracy, macro/weighted F1, real-only accuracy, per-class results and
+numerical calibration scores. Initial calibration scores come from the existing
+private hybrid OOF probabilities; the original timestamp is the artifact's file
+modification time. Brier score is the mean sum of squared class-probability
+errors (range 0–2); ECE uses ten equal-width top-confidence bins. Real-only
+accuracy is null for datasets with no real rows. These are research measurements,
+not external validation or clinical confidence.
+
+Staff (`admin` / `super-admin`) may use `GET /api/ml/models`, multipart
+`POST /api/ml/models/retrain` (`file`, optional `model_name`, boolean
+`include_synthetic_anchor`, default true), `POST /api/ml/models/{model_id}/activate`
+and `DELETE /api/ml/models/{model_id}`. Retraining accepts UTF-8 `.csv` uploads
+up to 5 MiB, either validated encoder exports or exactly the 18 feature columns,
+`post_interpretation` and `source`. Encoder learner identities must be unique;
+plain feature CSVs cannot establish cross-row learner identity, so their producer
+must provide one row per learner. Uploaded rows remain in RAM and are not saved.
+The existing independent 1,500-row norm baseline is appended only when the
+synthetic-anchor flag is true and no uploaded row has `source=synthetic`.
+Existing synthetic rows are retained even when the flag is false. Validate after
+this merge: require at least two represented categories and five rows per present
+category, otherwise return 400 recommending the synthetic anchor.
+
+Retraining reuses the existing calibrated RF factory and real2/synthetic1 weights.
+Five shuffled target-stratified outer folds (seed42) fit all preprocessing,
+boundary weighting and three-fold sigmoid calibration on their training partition.
+Every row receives one held-out prediction; metrics precede the independent
+final all-row fit. No tuning or accuracy gate is added. Candidates with two to
+four categories list absent categories as unsupported and return zero probability
+for them, preserving the five-field probability response contract. Preserve the
+estimator's probability-key order and append absent categories with zeros. New
+artifacts use exclusive timestamp/UUID filenames and enter the registry inactive. The
+offline hybrid trainer now refuses to overwrite its existing fixed artifact;
+use the retraining endpoint for candidates.
+
+Activation validates the candidate, atomically changes the registry and calls
+`reload_active_model()` immediately. Every default inference lookup resolves
+the registry, including across local worker processes; explicit artifact paths
+remain available for tests/offline callers. Registry writes use process/thread
+locking and atomic replacement. Failed validation preserves the active entry.
+Delete removes an inactive entry and its artifact only; deleting the applied
+model returns 400, `Cannot delete the currently applied model`. Other retained
+legacy/research artifacts and metrics/plot endpoints remain unchanged; those
+endpoints continue to describe the original hybrid evaluation, while `/models`
+provides candidate-specific metrics. Do not interpret old plots as new-model
+diagnostics.
+
+The registry directory and candidate files require writable, durable storage.
+A filesystem registry alone does not survive an ephemeral hosting disk reset or
+synchronize separate hosts; provision/preserve that storage before production
+use. No deployment/storage provisioning or database upgrade is part of this
+implementation. Focused checks live in `backend/tests/test_ml_model_registry.py`;
+they use temporary registries/artifacts and small real calibrated RFs, never
+production registry mutations or school-data retraining.
+
+### Configurable read-only dataset encoder
+
+`backend/ml/dataset_encoder.py` scans existing tables without flush/commit. Staff
+(`admin` / `super-admin`) may call `GET /api/ml/dataset/preview` with boolean
+`include_historical_401` and `include_synthetic_1500` query flags (both default
+true). `POST /api/ml/dataset/export-updated` accepts the same flags as JSON or
+form fields; multipart `base_csv` optionally supplies a previous encoder export.
+It returns `summary`, `filename=ames_eccd_training_dataset.csv` and `csv_content`,
+with no-store caching. No schema upgrade, dataset persistence, fitting or artifact
+replacement occurs during requests.
+
+New DB rows require all 109 official positions (domain IDs 1–7, sequence within
+each official capacity) saved in both PRE and POST, an explicit teacher date for
+each period, PRE before POST, and exact 37–71-month ages/direct JSON score entries
+for both periods. Supplementary items/domains, virtual carry-forward, pending or
+declined home observations and unconfirmed historical parent marks cannot fill
+missing answers. Matching accepted home reviews can contribute saved marks;
+they never supply teacher testing dates. Invalid/incomplete learners are counted
+once. Archived completed learners remain eligible. Missing household values are
+preserved, with the existing prediction demographic mapping shared by the encoder.
+
+CSV columns are only `record_id`, `learner_hash`, the exact ordered 18 `FEATURES`,
+`post_interpretation` (five exact short labels) and `source` (real/synthetic).
+Real hashes use SHA-256 of a versioned prefix plus the audit's normalized
+surname-first full name, matching current workbook naming; LRNs are never used.
+`record_id` additionally hashes the learner hash with a versioned origin
+(historical, DB-origin real or synthetic), distinguishing prior-export origins
+without exposing identities; `learner_hash` remains the cross-source dedup key.
+Same-name identity collisions remain the historical deduplication limitation.
+Hashes and feature rows remain private learner microdata, with no names, LRNs,
+parent names or birthdates. `audit_real_401` additionally writes ignored
+`data/real_401_identity_hashes.json`, aligned with and bound to the unchanged
+historical CSV checksum. Provision this index alongside the private CSV/audit;
+missing/inconsistent historical assets produce 503 when requested, never a
+silently reduced cohort. Historical cached out-of-norm observations remain
+unchanged. Synthetic rows reuse the independent seed-42 generator (300/category).
+
+Prior encoder CSVs are allowlist/value validated; identity hashes deduplicate
+historical, DB, synthetic and base rows. Fresh selected sources win over matching
+base snapshots; historical cached rows win over matching DB rows. Previous
+nonhistorical real rows absent from the current eligible DB cohort are retained
+and counted under `new_db_real_count` (DB-origin real rows). Source flags also
+filter base rows using the origin-bound record hash, so DB-only base exports
+do not require historical assets. Category counts include zero-valued
+categories, each origin plus combined real/total counts, missing categories and
+a warning for fewer than two represented categories (including all-Average).
+Focused tests: `backend/tests/test_dataset_encoder.py` and
+`backend/tests/test_hybrid_1901.py` for backend changes; Chairman configuration UI checks use only the scoped spec above.
+
 ### Isolated five-category hybrid dataset
 
 `backend/ml/build_hybrid_1901.py` generates ignored
@@ -1104,8 +1263,8 @@ evaluation history, permission masking, official scoring and durable drafts.
 `hybrid_1901_5class_audit.json`. Run with
 `uv run --no-project --python .venv312 python -m backend.ml.build_hybrid_1901`.
 The historical `dataset_builder.py` remains the old 29-real/three-class builder;
-do not use it to overwrite this dataset. The active classifier below is unchanged;
-this work does not retrain, deploy or claim five-class runtime support.
+do not use it to overwrite this dataset. This isolated builder does not train,
+deploy or replace runtime artifacts; the current five-class runtime is described below.
 
 | Exact JSON label | Synthetic | Real | Hybrid |
 | --- | ---: | ---: | ---: |
@@ -1127,7 +1286,7 @@ Text years.months uses base-12 months: 5.10=70, 5.0=60. Brackets are 37–48,
 49–60 and 61–71 months. Attainable maximum sums are 98/92/84 respectively;
 Highly Advance POST rows therefore use the youngest bracket, Slight Advance
 uses either of the first two. This structurally associates age with outcomes.
-The dataset uses exact short JSON labels; runtime retains its existing long labels.
+The dataset uses exact short JSON labels, matching the current five-class runtime.
 
 The private real CSV is checksum/schema/count verified against
 `real_401_audit.json`. Its 401 deduplicated pairs supersede the old 29 for this
@@ -1230,6 +1389,22 @@ The loader validates all 18 inputs, five exact labels, sigmoid calibration and
 fitted standalone RF. Restart an already-running API to refresh cached inference.
 Student, sandbox and parent responses retain probability percentages, top confidence
 and PRE-based guides; parent family/item redactions and permissions remain intact.
+Parent web `ParentMlInsights.tsx` and native `AssessmentScreens.tsx` display all
+five POST categories as wrapping text badges with category-specific, plain-language
+learning guidance. Parent UI does not render probability percentages/charts,
+technical interpretation notes, evaluation metrics or staff research notices;
+the existing API response shape is unchanged. The parent research notice describes
+all five outcomes and the limits of an estimate without historical metric claims.
+PRE domain support tiers intentionally remain Delay/Slight Delay/Average and are
+separate from the five POST outcomes and official PRE interpretation. Keep parent
+eligibility, PRE completion/release gates, manual inference and home activities.
+The single focused browser check is `parent five POST categories` in
+`tests/parent-assessment.spec.ts`, selected with
+`playwright/playwright.parent-assessment.config.ts --project desktop --grep "parent five POST categories"`;
+it loops 1280x800, 390x844 and 375x812 on `/parent/ml-insights` using mocked parent
+responses and RAM session restoration. Native `tests/ml-insights.test.ts` checks
+category/guidance/privacy rendering with mocked hosts; neither proves native
+device layout, production authentication or real-model inference.
 `GET /api/ml/metrics` is staff-only and projects `hybrid_1901` OOF metrics:
 76.64% hybrid (1,901), 96.26% real (401 all Average), 71.40% synthetic (1,500),
 per-class precision/recall/F1 and the 5x5 matrix. Real always-Average baseline is

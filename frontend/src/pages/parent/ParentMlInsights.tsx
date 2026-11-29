@@ -17,8 +17,6 @@ import HomeOutlined from "@mui/icons-material/HomeOutlined";
 import API, { errorMessage } from "../../services/api";
 import { useChildren } from "../../hooks/useChildren";
 import { refreshOnWake } from "../../hooks/refreshOnWake";
-import ForecastSupportNotice from "../../components/common/ForecastSupportNotice";
-import type { ForecastState } from "../../components/common/ForecastSupportNotice";
 
 interface Readiness {
   student_id: number;
@@ -43,14 +41,15 @@ interface HomeGuide extends BaselineDomain {
   success_check: string;
   source_url: string;
 }
-interface Prediction extends ForecastState {
+interface Prediction {
+  prediction_status: "available";
+  predicted_post_interpretation: (typeof outcomes)[number]["label"] | null;
+  pre_interpretation: string | null;
   student_id: number;
   student_name: string;
   assessment_date: string;
   baseline_domains: BaselineDomain[];
   interventions: HomeGuide[];
-  interpretation_note: string;
-  research_notice: string;
 }
 interface ReadinessState {
   studentId: number;
@@ -67,32 +66,32 @@ interface PredictionResultsProps {
 const outcomes = [
   {
     label: "Average",
-    short: "Average",
-    color: "#10b981",
+    guidance:
+      "Keep building skills through play, stories and everyday routines.",
     tone: "success",
   },
   {
     label: "Slight Delay",
-    short: "Slight Delay",
-    color: "#f59e0b",
+    guidance:
+      "Practise small steps together and ask your child's teacher which skills to support.",
     tone: "warning",
   },
   {
     label: "Delay",
-    short: "Delay",
-    color: "#f87171",
+    guidance:
+      "Work with your child's teacher on a gentle support plan. Celebrate each small step.",
     tone: "error",
   },
   {
     label: "Slight Advance",
-    short: "Slight Advance",
-    color: "#0ea5e9",
+    guidance:
+      "Offer playful new challenges while letting your child learn at a comfortable pace.",
     tone: "info",
   },
   {
     label: "Highly Advance",
-    short: "Highly Advance",
-    color: "#8b5cf6",
+    guidance:
+      "Follow your child's interests with varied activities and ask their teacher about suitable challenges.",
     tone: "info",
   },
 ] as const;
@@ -126,149 +125,39 @@ function PredictionResults({ prediction }: PredictionResultsProps) {
       aria-label="Child prediction"
     >
       <Paper elevation={1} sx={card}>
-        {prediction.prediction_status === "available" &&
-          prediction.confidence_percentage !== null && (
-            <>
-              <Stack
-                sx={{
-                  gap: 2,
-                  minWidth: 0,
-                  "@media (min-width: 640px)": {
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                  },
-                }}
-              >
-                <Stack sx={{ gap: 2, minWidth: 0 }}>
-                  <Typography
-                    variant="overline"
-                    sx={{ color: "text.secondary" }}
-                  >
-                    Predicted Post-Test Outcome
-                  </Typography>
-                  <Alert
-                    severity={outcome?.tone || "info"}
-                    icon={false}
-                    sx={{
-                      borderRadius: 3,
-                      fontWeight: 600,
-                      minWidth: 0,
-                      "& .MuiAlert-message": { minWidth: 0 },
-                    }}
-                  >
-                    {prediction.predicted_post_interpretation}
-                  </Alert>
-                </Stack>
-                <Box sx={{ flexShrink: 0 }}>
-                  <Typography variant="h4" sx={{ fontWeight: 600 }}>
-                    {prediction.confidence_percentage.toFixed(1)}%
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: "text.secondary" }}
-                  >
-                    Model confidence
-                  </Typography>
-                </Box>
-              </Stack>
-              <Stack
-                direction="row"
-                role="img"
-                aria-label={outcomes
-                  .map(
-                    (item) =>
-                      `${item.short}: ${(prediction.confidence_percentages[item.label] || 0).toFixed(1)}%`,
-                  )
-                  .join(", ")}
-                sx={{
-                  mt: 3,
-                  overflow: "hidden",
-                  borderRadius: 6,
-                  width: "100%",
-                  height: "0.875rem",
-                  bgcolor: "grey.100",
-                }}
-              >
-                {outcomes.map((item) => (
-                  <Box
-                    key={item.label}
-                    sx={{
-                      bgcolor: item.color,
-                      width: `${prediction.confidence_percentages[item.label] || 0}%`,
-                    }}
-                  />
-                ))}
-              </Stack>
-              <Stack
-                sx={{
-                  gap: 1,
-                  mt: 2,
-                  flexWrap: "wrap",
-                  alignItems: "flex-start",
-                  "@media (min-width: 480px)": { flexDirection: "row" },
-                  "@media (min-width: 640px)": {
-                    gap: 2.5,
-                    alignItems: "center",
-                  },
-                }}
-              >
-                {outcomes.map((item) => (
-                  <Stack
-                    key={item.label}
-                    direction="row"
-                    sx={{ gap: 1, alignItems: "center" }}
-                  >
-                    <Box
-                      component="span"
-                      sx={{ color: item.color }}
-                      aria-hidden="true"
-                    >
-                      ●
-                    </Box>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: "text.secondary",
-                        fontSize: "0.75rem",
-                        "@media (min-width: 640px)": { fontSize: "0.875rem" },
-                      }}
-                    >
-                      {item.short}{" "}
-                      {(
-                        prediction.confidence_percentages[item.label] || 0
-                      ).toFixed(1)}
-                      %
-                    </Typography>
-                  </Stack>
-                ))}
-              </Stack>
-              <Typography
-                variant="body2"
-                sx={{
-                  mt: 3,
-                  color: "#64748b",
-                  fontSize: "0.75rem",
-                  lineHeight: 1.625,
-                }}
-              >
-                These are model probabilities, not calibrated clinical
-                confidence or a guarantee of future performance.
-              </Typography>
-              <Typography
-                variant="caption"
-                sx={{
-                  display: "block",
-                  mt: 1,
-                  color: "#64748b",
-                  lineHeight: 1.625,
-                }}
-              >
-                {prediction.interpretation_note}
-              </Typography>
-            </>
-          )}
-        <ForecastSupportNotice />
+        <Stack sx={{ gap: 2, minWidth: 0 }}>
+          <Typography variant="overline" sx={{ color: "text.secondary" }}>
+            Predicted Post-Test Outcome
+          </Typography>
+          <Chip
+            label={prediction.predicted_post_interpretation ?? "Unavailable"}
+            color={outcome?.tone || "default"}
+            sx={{ ...wrappingChip, alignSelf: "flex-start", fontWeight: 600 }}
+          />
+          <Typography variant="body2">{outcome?.guidance}</Typography>
+          <Stack
+            direction="row"
+            aria-label="Possible post-test outcomes"
+            sx={{ gap: 1, flexWrap: "wrap", minWidth: 0 }}
+          >
+            {outcomes.map((item) => (
+              <Chip
+                key={item.label}
+                label={item.label}
+                color={item.tone}
+                size="small"
+                variant="outlined"
+                sx={wrappingChip}
+              />
+            ))}
+          </Stack>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            This is an estimate to help plan learning activities. It may differ
+            from your child's later assessment and does not change official ECCD
+            results. Discuss it with your child's teacher; it is not a
+            diagnosis.
+          </Typography>
+        </Stack>
         <Typography variant="body2" sx={{ mt: 2, color: "text.secondary" }}>
           PRE assessment: {prediction.assessment_date}
         </Typography>
@@ -353,7 +242,7 @@ function PredictionResults({ prediction }: PredictionResultsProps) {
               variant="h6"
               sx={{ fontWeight: 600 }}
             >
-              Prescriptive Intervention Guides
+              Home Activity Guides
             </Typography>
             <Typography variant="body2" sx={{ mt: 1, color: "text.secondary" }}>
               Small home activities and supportive routines for areas needing
@@ -576,7 +465,7 @@ export default function ParentMlInsights() {
         <h1 className="text-lg! leading-tight! font-bold text-slate-900 sm:text-2xl!">
           Early Performance ML Insights &amp; Prescription Guides
         </h1>
-        <p className="mt-1 line-clamp-2 text-xs text-slate-500 sm:line-clamp-none sm:text-sm">
+        <p className="mt-1 text-xs text-slate-500 sm:text-sm">
           Explore developmental milestones, possible post-test outcomes, and
           recommended home activities.
         </p>
@@ -592,14 +481,11 @@ export default function ParentMlInsights() {
           <span className="shrink-0 font-medium">[Limits ▾]</span>
         </summary>
         <Typography variant="body2" sx={{ mt: 1 }}>
-          Educational research prototype for instructional planning, not a
-          formal clinical diagnosis. Standalone sigmoid-calibrated Random Forest
-          evaluation reported 92.16% mixed-holdout accuracy, but only 37.5% on
-          eight real holdout learners. All 29 observed real POST outcomes were
-          Average and contributed generator anchors; there is no independent
-          real-world validation. Probabilities are not calibrated clinical
-          confidence. Advanced developmental classes are unsupported. Home
-          activities do not establish treatment effectiveness.
+          These learning estimates cover Delay, Slight Delay, Average, Slight
+          Advance and Highly Advance. They are still being studied and may not
+          reflect your child's future progress. Use them alongside your
+          teacher's observations, not as a diagnosis. Home activities are
+          suggestions to support learning.
         </Typography>
       </details>
       {childrenError && (

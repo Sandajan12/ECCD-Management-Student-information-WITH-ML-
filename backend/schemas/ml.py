@@ -1,5 +1,5 @@
 """Public teacher and privacy-scoped parent educational research contracts."""
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,6 +8,38 @@ ScaledScore = Annotated[int, Field(ge=0, le=19)]
 Education = Literal["Elementary", "High School", "Vocational", "College"]
 Occupation = Literal["Unemployed", "Informal_Daily_Wage", "Skilled_Regular", "Professional"]
 PostCategory = Literal["Delay", "Slight Delay", "Average", "Slight Advance", "Highly Advance"]
+
+
+class DatasetOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    include_historical_401: bool = True
+    include_synthetic_1500: bool = True
+
+
+class DatasetCategoryCounts(BaseModel):
+    new_db_real_count: int
+    historical_real_count: int
+    synthetic_count: int
+    real_count: int
+    total_rows: int
+
+
+class DatasetSummary(BaseModel):
+    new_db_real_count: int
+    historical_real_count: int
+    synthetic_count: int
+    total_rows: int
+    skipped_incomplete_count: int
+    skipped_duplicate_count: int
+    category_counts: dict[PostCategory, DatasetCategoryCounts]
+    missing_categories: list[PostCategory]
+    single_class_warning: bool
+
+
+class DatasetExportResponse(BaseModel):
+    summary: DatasetSummary
+    filename: Literal["ames_eccd_training_dataset.csv"] = "ames_eccd_training_dataset.csv"
+    csv_content: str
 
 
 class MLFeatures(BaseModel):
@@ -137,6 +169,44 @@ class ClassEvaluation(BaseModel):
     recall: float
     f1: float
     support: int
+
+
+class RetrainOptions(BaseModel):
+    model_name: str | None = Field(default=None, min_length=1, max_length=120)
+    include_synthetic_anchor: bool = True
+
+
+class CalibrationScores(BaseModel):
+    # Multiclass Brier is the mean sum of squared class-probability errors.
+    brier_score: float
+    log_loss: float
+    ece_10_bins: float
+
+
+class RegisteredModelMetrics(BaseModel):
+    overall_oof_accuracy: float
+    macro_f1: float
+    weighted_f1: float
+    real_student_accuracy: float | None
+    per_class: dict[PostCategory, ClassEvaluation]
+    calibration: CalibrationScores
+
+
+class RegisteredModel(BaseModel):
+    model_id: str
+    model_name: str
+    model_file: str
+    created_at: datetime
+    is_active: bool
+    real_count: int
+    synthetic_count: int
+    class_distribution: dict[PostCategory, int]
+    metrics: RegisteredModelMetrics
+
+
+class ModelDeleteResponse(BaseModel):
+    model_id: str
+    deleted: Literal[True] = True
 
 
 class ModelEvaluationResponse(BaseModel):

@@ -254,6 +254,8 @@ Python {platform.python_version()}, scikit-learn {sklearn.__version__}.
 
 
 def main() -> None:
+    if MODEL.exists():
+        raise FileExistsError("Existing model preserved. Use POST /api/ml/models/retrain for a new candidate.")
     with threadpool_limits(limits=1):
         frame = load_dataset()
         metrics, oof = out_of_fold(frame)
@@ -267,7 +269,8 @@ def main() -> None:
                 (DATA / "hybrid_1901_5class.csv", TABLE_PATH, Path(__file__),
                  TABLE_PATH.parent / "ml/pipeline.py", TABLE_PATH.parent / "ml/train_random_forest.py",
                  TABLE_PATH.parent / "ml/build_hybrid_1901.py")}}
-        joblib.dump({"pipeline": pipeline, "metadata": metadata}, MODEL, compress=3)
+        with MODEL.open("xb") as handle:
+            joblib.dump({"pipeline": pipeline, "metadata": metadata}, handle, compress=3)
         metrics.update(model_file=MODEL.name, model_sha256=sha256(MODEL), metadata=metadata,
                        rf_parameters=pipeline.named_steps["classifier"].estimator.estimator.get_params())
         importance = permutation_importance(pipeline, frame[FEATURES], frame[TARGET],

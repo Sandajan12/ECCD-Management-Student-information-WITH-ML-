@@ -7,6 +7,7 @@ import type {
   Child,
   Dashboard,
   Period,
+  PostCategory,
   Prediction,
   Readiness,
 } from "./contracts";
@@ -23,7 +24,6 @@ import {
   Label,
   Notice,
   PeriodTabs,
-  Progress,
   Screen,
   Segments,
   Title,
@@ -38,6 +38,34 @@ import {
   statusColor,
   tierColor,
 } from "./presentation";
+
+const outcomes: Record<PostCategory, { color: string; guidance: string }> = {
+  Delay: {
+    color: "#b91c1c",
+    guidance:
+      "Work with your child's teacher on a gentle support plan. Celebrate each small step.",
+  },
+  "Slight Delay": {
+    color: "#b45309",
+    guidance:
+      "Practise small steps together and ask your child's teacher which skills to support.",
+  },
+  Average: {
+    color: "#15803d",
+    guidance:
+      "Keep building skills through play, stories and everyday routines.",
+  },
+  "Slight Advance": {
+    color: "#0369a1",
+    guidance:
+      "Offer playful new challenges while letting your child learn at a comfortable pace.",
+  },
+  "Highly Advance": {
+    color: "#6d28d9",
+    guidance:
+      "Follow your child's interests with varied activities and ask their teacher about suitable challenges.",
+  },
+};
 
 export function OverviewSummary({
   child,
@@ -275,9 +303,7 @@ export function ResultsTab({
               data.permissions.allow_parent_view_eccd_marks &&
               data.allow_parent_view_eccd_marks
             ) && <Notice>{TEACHER_LOCK}</Notice>}
-            {!domains.length && (
-              <Notice>No indicators available.</Notice>
-            )}
+            {!domains.length && <Notice>No indicators available.</Notice>}
             {domains.map((domain) => (
               <Card key={domain.domain_id}>
                 <Pressable
@@ -414,6 +440,9 @@ export function InsightsTab({
     [],
   );
   const allowed = state.data ? canPredict(child, state.data) : false;
+  const outcome = prediction?.predicted_post_interpretation
+    ? outcomes[prediction.predicted_post_interpretation]
+    : null;
   useEffect(() => {
     version.current++;
     setPrediction(null);
@@ -476,25 +505,23 @@ export function InsightsTab({
         <>
           <Card>
             <Copy>Predicted Post-Test Outcome</Copy>
-            <Title style={{ fontSize: 24, lineHeight: 34 }}>
+            <Badge icon="insights" color={outcome?.color}>
               {prediction.predicted_post_interpretation ?? "Unavailable"}
-            </Title>
-            <Badge icon="insights">Research prediction · POST</Badge>
-            {Object.entries(prediction.confidence_percentages).map(
-              ([label, value]) => (
-                <View key={label} style={{ gap: 6 }}>
-                  <View
-                    style={[styles.row, { justifyContent: "space-between" }]}
-                  >
-                    <Copy>{label}</Copy>
-                    <Label>{value.toFixed(1)}%</Label>
-                  </View>
-                  <Progress value={value} label={`${label} confidence`} />
-                </View>
-              ),
-            )}
-            <Notice>{prediction.interpretation_note}</Notice>
-            <Notice tone="warning">{prediction.research_notice}</Notice>
+            </Badge>
+            <Copy>{outcome?.guidance}</Copy>
+            <View style={[styles.row, { minWidth: 0 }]}>
+              {Object.entries(outcomes).map(([label, item]) => (
+                <Badge key={label} color={item.color}>
+                  {label}
+                </Badge>
+              ))}
+            </View>
+            <Notice>
+              This is an estimate to help plan learning activities. It may
+              differ from your child's later assessment and does not change
+              official ECCD results. Discuss it with your child's teacher; it is
+              not a diagnosis.
+            </Notice>
           </Card>
           <Heading title="Baseline Development Profile" />
           {prediction.baseline_domains.map((d) => (
@@ -508,7 +535,7 @@ export function InsightsTab({
               </View>
             </Card>
           ))}
-          <Heading title="Prescriptive Intervention Guides" />
+          <Heading title="Home Activity Guides" />
           {!prediction.interventions.length && (
             <Notice tone="success">
               Continue playful daily routines and check in with your child’s

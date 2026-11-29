@@ -1,18 +1,25 @@
 """Authorized teacher and parent research predictions; assessments never change."""
 import logging
 import json
-import re
 from decimal import Decimal, ROUND_HALF_UP
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, selectinload
+from starlette.concurrency import run_in_threadpool
 
 from backend.config.database import get_db
 from backend.ml.common import ARTIFACTS, DOMAINS, DOMAIN_NAMES, sandbox_composites
 from backend.ml.inference import predict_student, MODEL_CLASSES
+from backend.ml import model_registry
+from backend.ml.retraining import train_candidate
+from backend.ml.dataset_encoder import (
+    MAX_CSV_BYTES, DatasetUnavailable, build_dataset, dataset_csv, demographic_features,
+)
+from backend.schemas.ml import DatasetExportResponse, DatasetOptions, DatasetSummary
 from backend.schemas.ml import ModelEvaluationResponse
+from backend.schemas.ml import RegisteredModel, ModelDeleteResponse, RetrainOptions
 from backend.models import EccdQuestion, FamilyAccess, Parent, Student, StudentEccdEvaluation, User
 from backend.models.eccd import TestingPeriod
 from backend.schemas.ml import MLFeatures, MLStudentOption, PredictionResponse, ParentMLReadiness, ParentPredictionResponse, SandboxPredictionRequest
@@ -40,7 +47,114 @@ PLOT_FILES.update({
     "06_probability_reliability.jpg": "06_probability_reliability.png",
 })
 NOTICE = "Educational research prototype for instructional planning, not a formal clinical diagnosis. Model probabilities are not calibrated clinical confidence."
-EDUCATIONS = {v.casefold(): v for v in ("Elementary", "High School", "Vocational", "College")}
+
+
+@router.get("/models", response_model=list[RegisteredModel])
+def registered_models(response: Response, user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    return model_registry.read_registry()
+
+
+@router.post("/models/retrain", response_model=RegisteredModel)
+async def retrain_model(response: Response, file: UploadFile | None = File(None),
+                        model_name: str | None = Form(None),
+                        include_synthetic_anchor: str = Form("true"),
+                        user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    if file is None:
+        raise HTTPException(422, "Choose a .csv dataset file to train a model.")
+    try:
+        try:
+            options = RetrainOptions.model_validate({
+                "model_name": model_name, "include_synthetic_anchor": include_synthetic_anchor,
+            })
+        except ValidationError as exc:
+            details = "; ".join(f"{error['loc'][0]}: {error['msg']}" for error in exc.errors())
+            raise HTTPException(422, f"Invalid training options. {details}") from None
+        if not file.filename or not file.filename.lower().endswith(".csv"):
+            raise HTTPException(400, "Upload a .csv dataset file.")
+        raw = await file.read(MAX_CSV_BYTES + 1)
+        if len(raw) > MAX_CSV_BYTES:
+            raise HTTPException(413, "CSV exceeds the 5 MiB limit.")
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(400, "CSV must use UTF-8 encoding.") from None
+        try:
+            return await run_in_threadpool(train_candidate, content, options)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+    finally:
+        await file.close()
+
+
+@router.post("/models/{model_id}/activate", response_model=RegisteredModel)
+def activate_registered_model(model_id: str, response: Response,
+                              user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return model_registry.activate_model(model_id)
+    except KeyError:
+        raise HTTPException(404, "Model not found.") from None
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "Model artifact is unavailable or incompatible; the applied model was preserved.") from None
+
+
+@router.delete("/models/{model_id}", response_model=ModelDeleteResponse)
+def delete_registered_model(model_id: str, user: User = Depends(verify_role(["admin", "super-admin"]))):
+    try:
+        model_registry.delete_model(model_id)
+    except KeyError:
+        raise HTTPException(404, "Model not found.") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return ModelDeleteResponse(model_id=model_id)
+
+
+@router.get("/dataset/preview", response_model=DatasetSummary)
+def dataset_preview(response: Response, include_historical_401: bool = True, include_synthetic_1500: bool = True,
+                    db: Session = Depends(get_db), user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _, summary = build_dataset(db, DatasetOptions(include_historical_401=include_historical_401,
+                                                     include_synthetic_1500=include_synthetic_1500))
+        return summary
+    except DatasetUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@router.post("/dataset/export-updated", response_model=DatasetExportResponse,
+             openapi_extra={"requestBody": {"content": {"application/json": {"schema": DatasetOptions.model_json_schema()}}}})
+async def dataset_export(request: Request, response: Response, include_historical_401: bool = Form(True),
+                         include_synthetic_1500: bool = Form(True), base_csv: UploadFile | None = File(None),
+                         db: Session = Depends(get_db), user: User = Depends(verify_role(["admin", "super-admin"]))):
+    """JSON flags, or form flags with an optional prior encoder CSV in base_csv."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        options = (DatasetOptions.model_validate(await request.json())
+                   if request.headers.get("content-type", "").split(";", 1)[0] == "application/json"
+                   else DatasetOptions(include_historical_401=include_historical_401,
+                                       include_synthetic_1500=include_synthetic_1500))
+    except ValueError:
+        raise HTTPException(422, "Supply valid include_historical_401 and include_synthetic_1500 booleans.") from None
+    content = None
+    if base_csv is not None:
+        try:
+            raw = await base_csv.read(MAX_CSV_BYTES + 1)
+            if len(raw) > MAX_CSV_BYTES:
+                raise HTTPException(413, "Base CSV exceeds the 5 MiB limit.")
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise HTTPException(422, "Base CSV must use UTF-8 encoding.") from None
+        finally:
+            await base_csv.close()
+    try:
+        rows, summary = await run_in_threadpool(build_dataset, db, options, content)
+        return DatasetExportResponse(summary=summary, csv_content=dataset_csv(rows))
+    except DatasetUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    except ValueError:
+        raise HTTPException(422, "Invalid base CSV. Supply a previous encoder export with only the allowed columns and valid hashes, features, categories and sources.") from None
 
 
 @router.get("/metrics", response_model=ModelEvaluationResponse)
@@ -111,26 +225,6 @@ def prediction_students(section_id: int = Query(gt=0), db: Session = Depends(get
 
 def student_name(student: Student) -> str:
     return " ".join(part for part in (student.first_name, student.middle_name, student.last_name) if part) or f"Student {student.student_id}"
-
-
-def demographic_features(student: Student, links: list) -> dict:
-    # Free-text jobs have no reviewed occupation-tier mapping in the training
-    # artifact. Leave the tier missing rather than inventing family circumstances.
-    education = {}
-    for link in sorted(links, key=lambda item: item.id):
-        relation = (link.relationship_type or "").casefold()
-        if relation in ("father", "mother"):
-            education[f"{relation}_education_level"] = EDUCATIONS.get((link.parent.educational_attainment or "").strip().casefold())
-    ordinal = re.fullmatch(r"([1-9][0-9]*)(?:st|nd|rd|th)?", (student.birth_order or "").strip(), re.IGNORECASE)
-    birth_order = int(ordinal[1]) if ordinal and int(ordinal[1]) <= 31 else None
-    siblings = student.num_of_siblings
-    return {"gender": student.gender.value.upper() if student.gender else None,
-            "handedness": student.handedness.value if student.handedness else None,
-            "father_education_level": education.get("father_education_level"),
-            "mother_education_level": education.get("mother_education_level"),
-            "household_occupation_tier": None,
-            "num_siblings": siblings if siblings is not None and 0 <= siblings <= 30 else None,
-            "birth_order": birth_order}
 
 
 def prediction_response(features: MLFeatures, item_features: dict | None = None) -> dict:

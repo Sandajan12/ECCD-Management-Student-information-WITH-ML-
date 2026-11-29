@@ -43,6 +43,189 @@ interface PortalState {
 
 const draftKey = "eccd_draft_3_PRE_1_home_7";
 
+test("parent five POST categories wrap with private guidance on desktop and phones", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  const categories = [
+    "Delay",
+    "Slight Delay",
+    "Average",
+    "Slight Advance",
+    "Highly Advance",
+  ] as const;
+  let category: (typeof categories)[number] = "Delay";
+  let predictions = 0;
+  const user: SessionUser = {
+    id: 7,
+    first_name: "Sample",
+    last_name: "Parent",
+    full_name: "Sample Parent",
+    email: "sample@example.com",
+    role: "user",
+    is_first_login: 0,
+    section_id: null,
+    section_name: null,
+    allow_eccd_question_management: false,
+  };
+  const domain = {
+    domain: "GM",
+    name: "Gross Motor",
+    pre_scaled_score: 3,
+    tier: "Delay",
+  };
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    let json: unknown = {};
+    if (path === "/api/students/my-child")
+      json = [
+        {
+          student_id: 3,
+          first_name: "Sample",
+          last_name: "Child",
+          masked_lrn: "********5555",
+          is_active: true,
+          allow_parent_predictions: true,
+          allow_parent_view_eccd_pre: true,
+        },
+      ];
+    else if (path === "/api/settings")
+      json = { system_name: "AMES", primary_color: "#4543c0" };
+    else if (path === "/api/messages/unread-count") json = { unreadCount: 0 };
+    else if (path === "/api/messages/contacts")
+      json = { myId: 7, contacts: [] };
+    else if (path === "/api/ml/parent/readiness/3")
+      json = {
+        student_id: 3,
+        student_name: "Sample Child",
+        pre_complete: true,
+        readiness_note: "Completed PRE assessment available",
+        allow_parent_predictions: true,
+        is_published: true,
+      };
+    else if (path === "/api/ml/parent/predict/3") {
+      predictions++;
+      json = {
+        student_id: 3,
+        student_name: "Sample Child",
+        assessment_date: "2026-08-10",
+        prediction_status: "available",
+        predicted_post_interpretation: category,
+        pre_interpretation: "Average",
+        baseline_domains: [domain],
+        confidence_percentage: 80,
+        confidence_percentages: Object.fromEntries(
+          categories.map((label) => [label, label === category ? 80 : 5]),
+        ),
+        interpretation_note: "PRIVATE_TECHNICAL_NOTE",
+        research_notice: "PRIVATE_RESEARCH_METRICS",
+        interventions: [
+          {
+            ...domain,
+            goal: "Build movement skills together.",
+            home_activity:
+              "Try playful movements and take comfortable breaks together. ".repeat(
+                5,
+              ),
+            practice: "Practise a few minutes each day.",
+            scaffolding: "Encourage each small step.",
+            review_days: 7,
+            success_check: "Your child tries the movement comfortably.",
+            source_url: "https://www.deped.gov.ph/",
+          },
+        ],
+      };
+    }
+    await route.fulfill({ json });
+  });
+  await mockSession(page, user);
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/parent/ml-insights");
+    const button = page.getByRole("button", {
+      name: "Predict Post-Test Outcome",
+      exact: true,
+    });
+    await expect(button).toBeEnabled();
+    const before = predictions;
+    for (const label of categories) {
+      category = label;
+      await button.click();
+      const result = page.getByLabel("Child prediction", { exact: true });
+      await expect(result.locator(".MuiChip-root").first()).toHaveText(label);
+      const legend = result.getByLabel("Possible post-test outcomes");
+      for (const expected of categories)
+        await expect(legend.getByText(expected, { exact: true })).toBeVisible();
+      await expect(
+        result.getByRole("heading", { name: "Home Activity Guides" }),
+      ).toBeVisible();
+      await expect(result.getByText("At home", { exact: true })).toBeVisible();
+      await expect(result).not.toContainText(
+        /PRIVATE_|Model confidence|probabilit|F1|accuracy|sensitivity|%/i,
+      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBeTruthy();
+      const layoutIssues = await result
+        .locator(".MuiChip-root, .MuiTypography-root, article")
+        .evaluateAll((nodes) =>
+          nodes.flatMap((node) => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            return rect.left < -1 ||
+              rect.right > innerWidth + 1 ||
+              node.scrollWidth > node.clientWidth + 1 ||
+              (style.textOverflow === "ellipsis" &&
+                node.scrollWidth > node.clientWidth)
+              ? [node.textContent]
+              : [];
+          }),
+        );
+      expect(layoutIssues, `${label} at ${viewport.width}px`).toEqual([]);
+      const badges = await legend
+        .locator(".MuiChip-root")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { left, right, top, bottom } = node.getBoundingClientRect();
+            return { left, right, top, bottom };
+          }),
+        );
+      for (let i = 0; i < badges.length; i++)
+        for (let j = i + 1; j < badges.length; j++) {
+          const a = badges[i],
+            b = badges[j];
+          expect(
+            a.left < b.right &&
+              b.left < a.right &&
+              a.top < b.bottom &&
+              b.top < a.bottom,
+          ).toBe(false);
+        }
+      await expect(button).toBeEnabled();
+    }
+    expect(predictions - before).toBe(5);
+    await page.screenshot({
+      path: test
+        .info()
+        .outputPath(`parent-five-categories-${viewport.width}.png`),
+      fullPage: true,
+    });
+  }
+  await expectNoStoredCredentials(page);
+  expect(errors).toEqual([]);
+});
+
 test("teacher checklist locks teacher PRE and MID sources while allowing parent-source overrides", async ({
   page,
 }) => {

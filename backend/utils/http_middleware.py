@@ -65,21 +65,29 @@ class RequestLimitsMiddleware:
         content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
         ceiling = JSON_LIMIT
         if content_type == "multipart/form-data":
-            if path == "/api/teachers/import-students":
+            if path in ("/api/ml/models/retrain", "/api/ml/dataset/export-updated"):
+                ceiling = 5 * 1024 * 1024 + 512 * 1024
+            elif path == "/api/teachers/import-students":
                 ceiling = EXCEL_LIMIT + 64 * 1024
             elif path in ("/api/backup/restore", "/api/chairman/backup/restore"):
                 ceiling = BACKUP_LIMIT + 64 * 1024
             elif path == "/api/settings/update" or path.startswith("/api/eccd/parent/home-photos/"):
                 ceiling = IMAGE_LIMIT + 64 * 1024
         async def too_large():
-            await JSONResponse({"success": False, "message": "Request body is too large."}, status_code=413)(scope, receive, send)
+            payload = {"success": False, "message": "Request body is too large."}
+            if path == "/api/ml/models/retrain":
+                payload["detail"] = "Training upload exceeds the request limit. Choose a CSV no larger than 5 MiB (5.5 MiB including form fields)."
+            await JSONResponse(payload, status_code=413)(scope, receive, send)
         if "content-length" in headers:
             try:
                 declared = int(headers["content-length"])
                 if declared < 0:
                     raise ValueError
             except ValueError:
-                return await JSONResponse({"success": False, "message": "Invalid Content-Length."}, status_code=400)(scope, receive, send)
+                payload = {"success": False, "message": "Invalid Content-Length."}
+                if path == "/api/ml/models/retrain":
+                    payload["detail"] = "Training upload has an invalid Content-Length header. Please select the CSV and submit again."
+                return await JSONResponse(payload, status_code=400)(scope, receive, send)
             if declared > ceiling:
                 return await too_large()
         # Buffer only up to the ceiling and replay to Starlette's parsers.

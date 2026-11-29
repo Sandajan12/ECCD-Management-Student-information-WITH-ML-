@@ -23,6 +23,14 @@ def normalize(value):
     return ''.join(c for c in unicodedata.normalize('NFKD', str(value or '')).casefold() if c.isalnum())
 
 
+def learner_hash(name: str) -> str:
+    """Exact normalized surname-first name; never use shared/placeholder LRNs."""
+    identity = normalize(name)
+    if not identity:
+        raise ValueError('Missing learner identity (value withheld)')
+    return hashlib.sha256(('ames:learner:v1:' + identity).encode('utf-8')).hexdigest()
+
+
 def age_months(value):
     # Workbook ages are years.months strings, never fractional years.
     match = re.fullmatch(r'(\d+)\.(\d{1,2})', str(value).strip())
@@ -135,6 +143,7 @@ def main():
     for i, record in enumerate(observations):
         groups[root(i)].append(record)
     paired = []
+    paired_hashes = {}
     conflicts = 0
     conflict_details = []
     duplicate_rows = 0
@@ -175,6 +184,7 @@ def main():
         row.update({f'po_{d}_scaled': v for d, v in zip(DOMAINS, po['scores'])})
         row['po_std'] = po['std']
         paired.append(row)
+        paired_hashes[id(row)] = learner_hash(pr['name'])
         transitions[(pr['interpretation'], po['interpretation'])] += 1
     lrn_names = defaultdict(set)
     for observation in observations:
@@ -208,6 +218,11 @@ def main():
         writer.writerows(paired)
     report['csv_sha256'] = hashlib.sha256((data / 'real_401_paired.csv').read_bytes()).hexdigest()
     report_path.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    # Row-aligned hashes remain private, alongside the unchanged verified CSV.
+    (data / 'real_401_identity_hashes.json').write_text(json.dumps({
+        'csv_sha256': report['csv_sha256'],
+        'learner_hashes': [paired_hashes[id(row)] for row in paired],
+    }, indent=2) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

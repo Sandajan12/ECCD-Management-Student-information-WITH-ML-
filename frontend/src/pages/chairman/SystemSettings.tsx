@@ -18,6 +18,7 @@ import {
 import Icon from "../../components/chairman/Icon";
 import LegacyIcon from "../../components/LegacyIcon";
 import { passwordValid } from "../../components/ForceChangePassword";
+import PredictionModelConfiguration from "./PredictionModelConfiguration";
 // Visual source: legacy components/PasswordValidator.jsx.
 function ChairmanPasswordRequirements({ password }: { password: string }) {
   const rules = [
@@ -406,7 +407,7 @@ function SchoolBranding({
             />
             <Field
               label="Principal / School Head Name:"
-              placeholder="e.g. REXIE M. CASTRO"
+              placeholder="Enter the principal or school head name"
               containerClassName="[&_label]:text-sm [&_label]:leading-[1.43] [&_label]:text-[#111827]"
               className="w-full rounded-lg"
               maxLength={255}
@@ -529,6 +530,7 @@ interface OpeningMonthFields {
   school_year_start_month: number;
 }
 export default function SystemSettings() {
+  const { user } = useAuth();
   const {
     settings,
     isLoaded: ready,
@@ -866,6 +868,7 @@ export default function SystemSettings() {
           </div>
         </div>
       </section>
+      <PredictionModelConfiguration key={user?.id} />
       {confirmation && (
         <Modal
           title={
