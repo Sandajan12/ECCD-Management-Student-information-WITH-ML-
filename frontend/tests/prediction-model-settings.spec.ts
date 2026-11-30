@@ -4,6 +4,7 @@ import type { SessionUser } from "../src/types";
 import type {
   DatasetSummary,
   RegisteredModel,
+  TrainingJob,
 } from "../src/pages/chairman/PredictionModelConfiguration";
 import { mockSession, expectNoStoredCredentials } from "./helpers/session";
 
@@ -115,8 +116,24 @@ function model(id: string, active = false): RegisteredModel {
     },
   };
 }
+function trainingJob(overrides: Partial<TrainingJob> = {}): TrainingJob {
+  return {
+    job_id: "test-job",
+    state: "queued",
+    stage: "Queued",
+    percentage: 0,
+    created_at: new Date().toISOString(),
+    started_at: null,
+    finished_at: null,
+    heartbeat_at: new Date().toISOString(),
+    model_id: null,
+    error_message: null,
+    ...overrides,
+  };
+}
 async function setup(page: Page, user = chairman, historicalAvailable = true) {
   let models = [model("baseline", true), model("candidate")];
+  let job: TrainingJob | null = null;
   const requests: { path: string; method: string; body: string }[] = [];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -148,6 +165,7 @@ async function setup(page: Page, user = chairman, historicalAvailable = true) {
         csv_content: "source,post_interpretation\nsynthetic,Average\n",
       };
     } else if (url.pathname === "/api/ml/models/retrain") {
+      expect(url.searchParams.get("background")).toBe("true");
       if (body.includes('name="include_synthetic_anchor"\r\n\r\nfalse')) {
         await route.fulfill({
           status: 400,
@@ -159,8 +177,17 @@ async function setup(page: Page, user = chairman, historicalAvailable = true) {
       }
       const trained = model("trained");
       models.push(trained);
-      await route.fulfill({ status: 200, json: trained });
+      job = trainingJob({
+        state: "succeeded",
+        percentage: 100,
+        stage: "Model registered (inactive)",
+        model_id: trained.model_id,
+        finished_at: new Date().toISOString(),
+      });
+      await route.fulfill({ status: 202, json: trainingJob() });
       return;
+    } else if (url.pathname === "/api/ml/models/training-jobs/current") {
+      json = job;
     } else if (url.pathname.endsWith("/activate")) {
       const id = url.pathname.split("/").at(-2);
       models = models.map((entry) => ({
@@ -210,6 +237,123 @@ async function setup(page: Page, user = chairman, historicalAvailable = true) {
   await mockSession(page, user);
   return { requests, errors };
 }
+
+test("background progress survives ten minutes, reload, hidden tabs and offline recovery", async ({
+  page,
+  context,
+}) => {
+  const { requests, errors } = await setup(page);
+  let checks = 0;
+  let job = trainingJob({
+    state: "running",
+    percentage: 41,
+    stage: "Validation fold 3 of 5",
+    created_at: new Date(Date.now() - 11 * 60000).toISOString(),
+  });
+  await page.route("**/api/ml/models/training-jobs/current", (route) => {
+    checks += 1;
+    return route.fulfill({ json: job });
+  });
+  await page.clock.install();
+  await page.goto("/chairman/settings");
+  const section = page.getByRole("region", {
+    name: "Prediction Model Configuration",
+    exact: true,
+  });
+  const progress = section.getByRole("progressbar", {
+    name: "Model training progress",
+  });
+  await expect(section.getByRole("status")).toContainText(
+    "Training: 41% · Validation fold 3 of 5",
+  );
+  await expect(progress).toHaveAttribute("aria-valuenow", "41");
+  await expect(
+    section.getByRole("button", { name: "Train New Model", exact: true }),
+  ).toBeDisabled();
+  await page.clock.fastForward(11 * 60000);
+  await expect(section.getByRole("status")).toContainText("Training: 41%");
+  await expect(
+    page.getByRole("dialog", { name: "Model Training Failed" }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(progress).toHaveAttribute("aria-valuenow", "41");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const hiddenChecks = checks;
+  await page.clock.fastForward(15000);
+  expect(checks).toBe(hiddenChecks);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => checks).toBeGreaterThan(hiddenChecks);
+  await context.setOffline(true);
+  await expect(section.getByRole("status")).toContainText(
+    "Progress unavailable; reconnect to check",
+  );
+  const offlineChecks = checks;
+  await page.clock.fastForward(15000);
+  expect(checks).toBe(offlineChecks);
+  await expect(
+    page.getByRole("dialog", { name: "Model Training Failed" }),
+  ).toHaveCount(0);
+  job = {
+    ...job,
+    state: "succeeded",
+    stage: "Model registered (inactive)",
+    percentage: 100,
+    model_id: "candidate",
+    finished_at: new Date().toISOString(),
+  };
+  await context.setOffline(false);
+  await expect(
+    page.getByRole("dialog", { name: "New Model Trained Successfully" }),
+  ).toBeVisible();
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(
+    0,
+  );
+  await expectNoStoredCredentials(page);
+  expect(errors).toEqual([]);
+});
+
+test("completed background job is recovered on mount without training or applying again", async ({
+  page,
+}) => {
+  const { requests, errors } = await setup(page);
+  await page.route("**/api/ml/models/training-jobs/current", (route) =>
+    route.fulfill({
+      json: trainingJob({
+        state: "succeeded",
+        percentage: 100,
+        stage: "Model registered (inactive)",
+        model_id: "candidate",
+        finished_at: new Date().toISOString(),
+      }),
+    }),
+  );
+  await page.goto("/chairman/settings");
+  const dialog = page.getByRole("dialog", {
+    name: "New Model Trained Successfully",
+  });
+  await expect(dialog).toContainText("Inactive");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Model details inspector" }),
+  ).toContainText("Candidate");
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(
+    0,
+  );
+  await expectNoStoredCredentials(page);
+  expect(errors).toEqual([]);
+});
 
 test("offline historical archive disables only its source and keeps five-category CSV export available", async ({
   page,
@@ -487,10 +631,14 @@ test("Chairman prediction configuration exports, trains, inspects, applies and c
     inspector.getByRole("button", { name: "Apply This Model" }),
   ).toBeEnabled();
   expect(
-    requests.filter((request) => request.path === "/api/ml/models/retrain"),
+    requests.filter((request) =>
+      request.path.startsWith("/api/ml/models/retrain"),
+    ),
   ).toHaveLength(2);
   expect(
-    requests.find((request) => request.path === "/api/ml/models/retrain")?.body,
+    requests.find((request) =>
+      request.path.startsWith("/api/ml/models/retrain"),
+    )?.body,
   ).toContain('name="model_name"\r\n\r\nResearch candidate');
   for (const width of info.project.name === "mobile" ? [320, 768] : [1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -563,15 +711,18 @@ for (const scenario of [
       scenario.action === "export"
         ? "/api/ml/dataset/export-updated"
         : "/api/ml/models/retrain";
-    await page.route(`**${path}`, async (route) => {
-      attempts += 1;
-      if (!scenario.status) await route.abort("failed");
-      else
-        await route.fulfill({
-          status: scenario.status,
-          json: { message: "Generic error", detail: scenario.detail },
-        });
-    });
+    await page.route(
+      `**${path}${scenario.action === "train" ? "?*" : ""}`,
+      async (route) => {
+        attempts += 1;
+        if (!scenario.status) await route.abort("failed");
+        else
+          await route.fulfill({
+            status: scenario.status,
+            json: { message: "Generic error", detail: scenario.detail },
+          });
+      },
+    );
     await page.goto("/super-admin/settings");
     const section = page.getByRole("region", {
       name: "Prediction Model Configuration",
@@ -619,7 +770,9 @@ for (const scenario of [
       await expect(anchor).toBeChecked();
       expect(attempts).toBe(1);
       expect(
-        requests.filter((request) => request.path === "/api/ml/models/retrain"),
+        requests.filter((request) =>
+          request.path.startsWith("/api/ml/models/retrain"),
+        ),
       ).toHaveLength(0);
     } else {
       await expect(

@@ -3,24 +3,25 @@ import copy
 import hashlib
 import shutil
 
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
 import joblib
 import pandas as pd
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
 from sklearn.ensemble import RandomForestClassifier
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.config.settings import settings
-from backend.ml import inference, model_registry as registry, retraining
-from backend.ml import model_storage
+from backend.ml import inference, model_storage, retraining, training_jobs
+from backend.ml import model_registry as registry
 from backend.ml.common import ARTIFACTS, FEATURES, TARGET
 from backend.ml.dataset_encoder import dataset_csv, encode_row, synthetic_records
 from backend.ml.train_random_forest import make_pipeline
 from backend.models import User
 from backend.models.ml_registry import MLModelRegistry
+from backend.models.ml_training_job import MLTrainingJob
 from backend.models.user import UserRole
 from backend.routes.ml import router
 from backend.utils.deps import get_current_user
@@ -36,6 +37,14 @@ def baseline():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    jobs_engine = create_engine("sqlite:///" + str(tmp_path / "jobs.sqlite"), connect_args={"check_same_thread": False})
+    MLTrainingJob.__table__.create(jobs_engine)
+    monkeypatch.setattr(training_jobs, "SessionLocal", sessionmaker(bind=jobs_engine))
+    csvs = {}
+    monkeypatch.setattr(model_storage, "upload_training_csv", lambda key, raw: csvs.__setitem__(key, raw))
+    monkeypatch.setattr(model_storage, "download_training_csv", lambda key: csvs[key])
+    monkeypatch.setattr(model_storage, "delete_training_csv", lambda key: csvs.pop(key, None))
+    monkeypatch.setattr("backend.routes.ml.ensure_fallback", lambda: None)
     monkeypatch.setattr(limits, "hit", lambda *args: 0)
     original = ARTIFACTS / "model_registry.json"
     monkeypatch.setattr(registry, "REGISTRY_PATH", tmp_path / "model_registry.json")
@@ -50,6 +59,7 @@ def client(tmp_path, monkeypatch):
     with TestClient(app) as session:
         yield session
     inference.load_model.cache_clear()
+    jobs_engine.dispose()
 
 
 @pytest.fixture
@@ -72,12 +82,14 @@ def durable_registry(client, tmp_path, monkeypatch):
     content = registry.artifact_path(original[0]["model_file"]).read_bytes()
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     MLModelRegistry.__table__.create(engine)
+    MLTrainingJob.__table__.create(engine)
     sessions = sessionmaker(bind=engine)
     with sessions.begin() as db:
         db.add(MLModelRegistry(registry_id=1, models=original,
                               artifact_hashes={original[0]["model_file"]: hashlib.sha256(content).hexdigest()},
                               pending_deletions=[]))
     monkeypatch.setattr(registry, "SessionLocal", sessions)
+    monkeypatch.setattr(training_jobs, "SessionLocal", sessions)
     monkeypatch.setattr(settings, "ML_MODEL_STORAGE", "supabase")
     cache = tmp_path / "cache"
     cache.mkdir()

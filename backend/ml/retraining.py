@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import csv
 import os
+import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from io import StringIO
-import uuid
 
 import joblib
 import numpy as np
@@ -14,11 +15,20 @@ from sklearn.metrics import accuracy_score, classification_report, f1_score
 from sklearn.model_selection import StratifiedKFold
 from threadpoolctl import threadpool_limits
 
+from backend.ml import model_registry as registry
 from backend.ml.build_hybrid_1901 import LABELS
 from backend.ml.common import CATEGORICAL_FEATURES, DOMAINS, FEATURES, SEED, TARGET
-from backend.ml.dataset_encoder import COLUMNS, MAX_CSV_BYTES, read_base_csv, synthetic_records
-from backend.ml import model_registry as registry
-from backend.ml.train_random_forest import REAL_WEIGHT, make_pipeline, probability_metrics
+from backend.ml.dataset_encoder import (
+    COLUMNS,
+    MAX_CSV_BYTES,
+    read_base_csv,
+    synthetic_records,
+)
+from backend.ml.train_random_forest import (
+    REAL_WEIGHT,
+    make_pipeline,
+    probability_metrics,
+)
 from backend.schemas.ml import MLFeatures, RetrainOptions
 
 DIVERSITY_MESSAGE = (
@@ -81,19 +91,25 @@ def training_frame(content: str, include_synthetic_anchor: bool) -> pd.DataFrame
     return frame
 
 
-def train_candidate(content: str, options: RetrainOptions) -> dict:
+def train_candidate(content: str, options: RetrainOptions, *,
+                    progress: Callable[[int, str], None] | None = None,
+                    register: Callable[[dict], None] | None = None) -> dict:
     registry.check_training_storage()
     frame = training_frame(content, options.include_synthetic_anchor)
+    if progress:
+        progress(5, "Validated dataset")
     labels = sorted(frame[TARGET].unique().tolist())
     probabilities = np.zeros((len(frame), len(labels)))
     weights = np.where(frame.source == "real", REAL_WEIGHT, 1.0)
     with threadpool_limits(limits=1):
-        for train, test in StratifiedKFold(5, shuffle=True, random_state=SEED).split(frame, frame[TARGET]):
+        for fold, (train, test) in enumerate(StratifiedKFold(5, shuffle=True, random_state=SEED).split(frame, frame[TARGET]), 1):
             pipeline = make_pipeline()
             pipeline.fit(frame.iloc[train][FEATURES], frame.iloc[train][TARGET],
                          classifier__sample_weight=weights[train])
             order = [list(pipeline.classes_).index(label) for label in labels]
             probabilities[test] = pipeline.predict_proba(frame.iloc[test][FEATURES])[:, order]
+            if progress:
+                progress(5 + 12 * fold, f"Validation fold {fold} of 5")
         predicted = np.asarray(labels)[probabilities.argmax(axis=1)]
         actual = frame[TARGET].to_numpy()
         real = frame.source.to_numpy() == "real"
@@ -109,8 +125,12 @@ def train_candidate(content: str, options: RetrainOptions) -> dict:
             "calibration": {"brier_score": calibration["multiclass_brier_sum"],
                             "log_loss": calibration["log_loss"], "ece_10_bins": calibration["top_label_ece_10_bins"]},
         }
+        if progress:
+            progress(70, "Validation metrics calculated")
         pipeline = make_pipeline()
         pipeline.fit(frame[FEATURES], frame[TARGET], classifier__sample_weight=weights)
+        if progress:
+            progress(95, "Final model fitted")
     now = datetime.now(timezone.utc)
     model_id = now.strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:12]
     filename = f"rf_5class_{model_id}.joblib"
@@ -132,8 +152,13 @@ def train_candidate(content: str, options: RetrainOptions) -> dict:
             path.unlink(missing_ok=True)
             raise
     try:
-        registry.register_model(entry)
+        if register:
+            register(entry)
+        else:
+            registry.register_model(entry, on_uploaded=(lambda: progress(99, "Model uploaded")) if progress else None)
     except Exception:
         path.unlink(missing_ok=True)
         raise
+    if progress:
+        progress(100, "Model registered (inactive)")
     return entry

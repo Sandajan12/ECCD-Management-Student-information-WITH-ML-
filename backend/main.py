@@ -1,46 +1,67 @@
-from contextlib import asynccontextmanager
 import logging
 import time
+from contextlib import asynccontextmanager
+
 import socketio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from starlette.concurrency import run_in_threadpool
-from starlette.exceptions import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect, text
-from backend.routes import auth, eccd, sections, students, settings, analytics, teachers, messages, backup, eccd_config, chairman, parents, ml
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+
+from backend.config.database import SessionLocal, database_ready, engine
+from backend.config.settings import settings as runtime_settings
+from backend.migrations.adviser_takeover import check_adviser_takeover
+from backend.migrations.auth_security_version import check_auth_security_version
+from backend.migrations.eccd_evaluator_tracking import check_eccd_evaluator_tracking
+from backend.migrations.eccd_question_sequence import check_eccd_question_sequence
+from backend.migrations.email_only_identity import check_email_only_identity
+from backend.migrations.ml_model_registry import check_ml_model_registry
+from backend.migrations.ml_training_jobs import check_ml_training_jobs
+from backend.migrations.optional_student_lrn import check_optional_student_lrn
+from backend.migrations.parent_assessment_access import check_parent_assessment_access
+from backend.migrations.parent_eccd_marks import check_parent_eccd_marks
+from backend.migrations.parent_home_observations import check_parent_home_observations
+from backend.migrations.parent_linking import check_parent_linking
+from backend.migrations.parent_predictions import check_parent_predictions
+from backend.migrations.parity_batch2 import check_batch2
+from backend.migrations.phase1 import MigrationError
+from backend.migrations.phase2 import check_phase2
+from backend.migrations.refresh_cookie_sessions import check_refresh_cookie_sessions
+from backend.migrations.system_name import check_system_name
+from backend.migrations.teacher_marked_at import check_teacher_marked_at
 from backend.ml.inference import warm_inference
 from backend.ml.model_storage import check_bucket as check_model_bucket
-from backend.config.database import SessionLocal, engine
-from backend.migrations.phase2 import check_phase2
-from backend.migrations.optional_student_lrn import check_optional_student_lrn
-from backend.utils.realtime import sio
-from backend.utils.reference_data import seed_reference_data
-from backend.schemas.common import MessageResult
-from backend.config.settings import settings as runtime_settings
-from backend.config.database import database_ready
-from backend.schemas.health import HealthResponse, ReadinessResponse
-from backend.utils.http_middleware import RequestLimitsMiddleware, SecurityHeadersMiddleware, UnreadPollingFilter, security_headers
-from backend.utils.realtime import SocketHandshakeMiddleware
-from backend.migrations.parity_batch2 import check_batch2
-from backend.migrations.parent_linking import check_parent_linking
-from backend.migrations.parent_assessment_access import check_parent_assessment_access
-from backend.migrations.eccd_evaluator_tracking import check_eccd_evaluator_tracking
-from backend.migrations.adviser_takeover import check_adviser_takeover
-from backend.migrations.parent_eccd_marks import check_parent_eccd_marks
-from backend.migrations.parent_predictions import check_parent_predictions
-from backend.migrations.auth_security_version import check_auth_security_version
-from backend.migrations.email_only_identity import check_email_only_identity
-from backend.migrations.phase1 import MigrationError
-from backend.migrations.teacher_marked_at import check_teacher_marked_at
-from backend.migrations.eccd_question_sequence import check_eccd_question_sequence
-from backend.migrations.refresh_cookie_sessions import check_refresh_cookie_sessions
-from backend.migrations.parent_home_observations import check_parent_home_observations
-from backend.migrations.system_name import check_system_name
-from backend.migrations.ml_model_registry import check_ml_model_registry
+from backend.ml.training_worker import ensure_fallback, stop_fallback
+from backend.routes import (
+    analytics,
+    auth,
+    backup,
+    chairman,
+    eccd,
+    eccd_config,
+    messages,
+    ml,
+    parents,
+    sections,
+    settings,
+    students,
+    teachers,
+)
 from backend.routes.home_observations import router as home_observations_router
+from backend.schemas.common import MessageResult
+from backend.schemas.health import HealthResponse, ReadinessResponse
+from backend.utils.http_middleware import (
+    RequestLimitsMiddleware,
+    SecurityHeadersMiddleware,
+    UnreadPollingFilter,
+    security_headers,
+)
+from backend.utils.realtime import SocketHandshakeMiddleware, sio
+from backend.utils.reference_data import seed_reference_data
 
 access_logger = logging.getLogger("uvicorn.access")
 if not any(isinstance(item, UnreadPollingFilter) for item in access_logger.filters):
@@ -92,6 +113,12 @@ def initialize_runtime():
     with SessionLocal() as db:
         seed_reference_data(db)
     try:
+        with engine.begin() as connection:
+            check_ml_training_jobs(connection, schema)
+        ensure_fallback()
+    except (OSError, ValueError, MigrationError):
+        logging.getLogger("uvicorn.error").error("Model training jobs unavailable; explicitly check migration 024. No schema changes applied.")
+    try:
         if runtime_settings.ML_MODEL_STORAGE == "supabase":
             with engine.begin() as connection:
                 check_ml_model_registry(connection, schema)
@@ -111,6 +138,7 @@ async def lifespan(api):
     else:
         logging.getLogger("uvicorn.error").info("[DEV] OTP bypass enabled; SMTP delivery skipped.")
     yield
+    stop_fallback()
 
 api = FastAPI(title="AMES System", lifespan=lifespan)
 
@@ -152,7 +180,7 @@ def ready():
     timestamp = int(time.time() * 1000)
     try:
         database_ready()
-    except Exception:
+    except Exception:  # noqa: BLE001 - Readiness must return a sanitized failure for any database error.
         return JSONResponse(status_code=503, content={"status": "unready", "database": "disconnected", "timestamp": timestamp, "error": "Database unavailable"})
     return {"status": "ready", "database": "connected", "timestamp": timestamp}
 

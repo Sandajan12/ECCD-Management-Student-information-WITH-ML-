@@ -214,7 +214,7 @@ carry-forward uses the per-question rules in section 7 on both parent clients.
 | Workspace | Root `pnpm-workspace.yaml` includes frontend and retains separate lockfiles; frontend has matching pnpm 12 YAML overrides and its own package-manager pin for isolated installs; automatic dependency verification before scripts is disabled |
 | Spreadsheets | openpyxl handles active workbook import/export; pandas is installed |
 | ML | V1 sigmoid-calibrated standalone Random Forest, joblib artifact, 18 PRE/demographic inputs (five household fields excluded), five supported POST outcomes; shared teacher/parent inference |
-| Migrations | Python migrations 001–023; startup checks required schema without applying migrations. All upgrades, including 016/021/022/023, are explicit. 018 retires three branding columns after the matching app is deployed; 023 adds isolated durable model-registry state. No active Alembic setup, pyproject.toml, or uv.lock |
+| Migrations | Python migrations 001–024; startup checks required schema without applying migrations. All upgrades, including 016/021/022/023/024, are explicit. 018 retires three branding columns after the matching app is deployed; 023 adds isolated durable model-registry state; 024 adds private training jobs. No active Alembic setup, pyproject.toml, or uv.lock |
 
 Exact dependency versions belong to manifests/lockfiles. Do not assume another
 environment named `.venv` uses Python 3.12. Root and frontend workspace YAML
@@ -463,7 +463,7 @@ are configured, the explicit bootstrap is:
 uv run --no-project --python .venv312 python -m backend.scripts.seed_supabase --apply
 ```
 
-It applies pending **001–023** in order, seeds matching reference data and
+It applies pending **001–024** in order, seeds matching reference data and
 provisions the environment-configured Chairman in one transaction. Repeated
 runs preserve accounts/reference rows; conflicting reference data aborts.
 Existing databases need missing feature upgrades in order; use the migration
@@ -594,7 +594,7 @@ backups and cleared on restore, never restored as active sessions.
 Migration 019_refresh_cookie_sessions is explicit and additive: apply/check it
 before deploying this backend; startup checks and never auto-applies it. Enable
 RLS and revoke PUBLIC/anon/authenticated access; only the direct database backend
-uses this table. Fresh bootstrap includes 001–023.
+uses this table. Fresh bootstrap includes 001–024.
 
 JWTs bind to live credentials and persistent security version. Inactive/pending
 accounts cannot use protected services. Credential changes, archive/restore and
@@ -1122,7 +1122,8 @@ client; backend validation errors are displayed without clearing inputs. File,
 label and checkbox drafts are owner-scoped and survive reload/offline failure;
 training, export, activation and deletion are manual only, without automatic
 replay. Training saves an inactive candidate; applying remains a separate action.
-Retraining returns HTTP 200 with the registered candidate. A success dialog shows
+Synchronous retraining returns HTTP 200 with the registered candidate; Chairman
+Settings uses the HTTP 202 background jobs described below. A success dialog shows
 its name, real/synthetic counts, OOF accuracy, macro F1 and nullable real-only
 accuracy, explicitly marking it Inactive. Close selects it in the inspector;
 Apply This Model Now activates that candidate and refreshes the registry.
@@ -1141,8 +1142,9 @@ accuracy, Brier/log loss/10-bin ECE, source/category counts and Philippine-Time
 creation timestamp. Applied models have a green Applied badge and no Delete
 control in either list or inspector. Inactive deletion requires the named-model
 permanent-removal confirmation; confirmed mutations refresh the registry.
-The selected training CSV persists only in its owner-scoped IndexedDB file
-draft; returned export content and registry responses remain in RAM. CSV files
+The selected training CSV draft persists in its owner-scoped IndexedDB file
+draft; submitted jobs also retain a temporary private CSV as described below.
+Returned export content and registry responses remain in RAM. CSV files
 contain private pseudonymous microdata despite omitting direct PII.
 
 Focused UI verification uses only
@@ -1175,7 +1177,8 @@ and `DELETE /api/ml/models/{model_id}`. Retraining accepts UTF-8 `.csv` uploads
 up to 5 MiB, either validated encoder exports or exactly the 18 feature columns,
 `post_interpretation` and `source`. Encoder learner identities must be unique;
 plain feature CSVs cannot establish cross-row learner identity, so their producer
-must provide one row per learner. Uploaded rows remain in RAM and are not saved.
+must provide one row per learner. Training CSVs are temporarily stored privately
+under opaque job keys in the existing private model bucket, with SHA-256 verification.
 The existing independent 1,500-row norm baseline is appended only when the
 synthetic-anchor flag is true and no uploaded row has `source=synthetic`.
 Existing synthetic rows are retained even when the flag is false. Validate after
@@ -1249,11 +1252,78 @@ uv run --no-project --python .venv312 python -c "from backend.ml.model_registry 
 
 Keep independent protected copies of registry state and referenced model objects;
 school-data backups intentionally do not recover them. No Render upgrade is
-required; Supabase free storage/egress limits still apply. Uploaded CSVs remain
-unsaved by the backend. Focused checks live in `backend/tests/test_ml_model_registry.py`,
+required; Supabase free storage/egress limits still apply. Temporary training CSVs
+are deleted on terminal completion, with durable cleanup retry after storage outages.
+Focused checks live in `backend/tests/test_ml_model_registry.py`,
 `backend/tests/test_ml_model_storage.py` and `backend/tests/test_ml_registry_migration.py`;
 they use temporary registries/artifacts, disposable loopback database schemas and
 small real calibrated RFs, never production mutations or school-data retraining.
+
+### Background training jobs (migration 024)
+
+`POST /api/ml/models/retrain` keeps its synchronous HTTP 200 candidate response.
+The optional query `background=true` validates the CSV/options, persists the private
+upload and returns HTTP 202 with `TrainingJobResponse` before fitting. Both modes
+share one database-enforced active job service-wide; competing submissions return
+409. Existing 400/413/422 upload/category/option explanations are preserved.
+No training, activation or failed submission is automatically replayed.
+
+`ml_training_jobs` stores owner user ID, lifecycle state, stage, integer percentage,
+UTC creation/start/finish/heartbeat timestamps, inactive result model ID, safe error,
+validated options and temporary CSV key/checksum. It uses the separate runtime
+metadata, outside school backup/restore tables. Migration 024 enables RLS and
+revokes public/anon/authenticated access without adding client policies. No CSV
+bytes, object keys, checksums, options or owner IDs are returned by job endpoints.
+Authenticated staff can read only their own latest job at
+`GET /api/ml/models/training-jobs/current`, or their own explicit `{job_id}`;
+responses are `Cache-Control: no-store`. Other owners' IDs return 404.
+
+Run a separate worker with:
+
+```powershell
+uv run --no-project --python .venv312 python -m backend.ml.training_worker
+```
+
+API startup checks 024 without applying it and starts an in-process daemon
+fallback. A PostgreSQL session advisory lock suppresses daemon claims while a
+standalone worker runs. Use a direct/session-pooled PostgreSQL connection, not
+transaction pooling, for that worker lease. Queued jobs survive API restarts.
+Heartbeats run every 15 seconds independently of fitting; a gap over five minutes
+fences the job as interrupted. Stale workers cannot publish a candidate. Production
+registration and job success commit in the same transaction under the job and
+registry locks. Interrupted/failed jobs require a new manual submission. CSV
+deletion failures retain cleanup intents; either worker retries them automatically.
+The private model bucket must permit CSV MIME uploads as well as model artifacts;
+it must remain private without client policies. No public/signed CSV URLs exist.
+
+Progress follows completed work: 0 queued, 5 validated, 17/29/41/53/65 outer folds
+1–5, 70 metrics, 95 final fit, 99 artifact uploaded, 100 registered inactive.
+The final registration transaction may make 99 too brief to observe. The existing
+400 trees, feature engineering, five outer folds, seed 42, real2/synthetic1 weights
+and three-fold sigmoid calibration are unchanged.
+
+Chairman Settings submits background jobs with the existing RAM API client and
+standard short request timeout; no 600,000 ms training request remains. It recovers
+active/completed jobs on mount, polls current status every five seconds only while
+visible and online, and shows determinate progress, stage and elapsed minutes.
+Offline/network failures show “Progress unavailable; reconnect to check” and do
+not fail or replay a job. Durable form/file drafts remain intact. Recovered inactive
+candidates use the existing success dialog and require explicit manual activation.
+
+Before deployment, retain a protected database backup and pause model submissions
+and workers. With the intended database configured, review and explicitly execute:
+
+```powershell
+uv run --no-project --python .venv312 python -m backend.migrations.ml_training_jobs --check
+uv run --no-project --python .venv312 python -m backend.migrations.ml_training_jobs --apply
+uv run --no-project --python .venv312 python -m backend.migrations.ml_training_jobs --check
+```
+
+Fresh bootstrap includes 024. No hosted upgrade is established by source or
+disposable-schema tests. Focused verification uses `test_ml_model_registry.py`,
+`test_ml_training_jobs.py`, `test_ml_model_storage.py`, the prediction-model browser
+configuration/spec, and both frontend app/node TypeScript projects. Browser API
+mocks do not establish hosted worker availability or real long-running training.
 
 ### Configurable read-only dataset encoder
 

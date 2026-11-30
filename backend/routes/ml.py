@@ -1,34 +1,82 @@
 """Authorized teacher and parent research predictions; assessments never change."""
-import logging
+# FastAPI evaluates dependency and upload defaults as request declarations.
+# ruff: noqa: B008
 import json
-from decimal import Decimal, ROUND_HALF_UP
+import logging
+from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 from starlette.concurrency import run_in_threadpool
 
 from backend.config.database import get_db
-from backend.ml.common import ARTIFACTS, DOMAINS, DOMAIN_NAMES, sandbox_composites
-from backend.ml.inference import predict_student, MODEL_CLASSES
-from backend.ml import model_registry
-from backend.ml.model_storage import ModelStorageUnavailable
-from backend.ml.retraining import train_candidate
+from backend.ml import model_registry, training_jobs
+from backend.ml.common import ARTIFACTS, DOMAIN_NAMES, DOMAINS, sandbox_composites
 from backend.ml.dataset_encoder import (
-    MAX_CSV_BYTES, DatasetUnavailable, build_dataset, dataset_csv, demographic_features,
+    MAX_CSV_BYTES,
+    DatasetUnavailable,
+    build_dataset,
+    dataset_csv,
+    demographic_features,
 )
-from backend.schemas.ml import DatasetExportResponse, DatasetOptions, DatasetSummary
-from backend.schemas.ml import ModelEvaluationResponse
-from backend.schemas.ml import RegisteredModel, ModelDeleteResponse, RetrainOptions
-from backend.models import EccdQuestion, FamilyAccess, Parent, Student, StudentEccdEvaluation, User
+from backend.ml.inference import MODEL_CLASSES, predict_student
+from backend.ml.model_storage import ModelStorageUnavailable
+from backend.ml.retraining import training_frame
+from backend.ml.training_worker import ensure_fallback
+from backend.models import (
+    EccdQuestion,
+    FamilyAccess,
+    Parent,
+    Student,
+    StudentEccdEvaluation,
+    User,
+)
 from backend.models.eccd import TestingPeriod
-from backend.schemas.ml import MLFeatures, MLStudentOption, PredictionResponse, ParentMLReadiness, ParentPredictionResponse, SandboxPredictionRequest
 from backend.schemas.common import PositiveId
-from backend.utils.access import authorize_student, current_teacher, resolve_student, teacher_sections, permissions_for_student
+from backend.schemas.ml import (
+    DatasetExportResponse,
+    DatasetOptions,
+    DatasetSummary,
+    MLFeatures,
+    MLStudentOption,
+    ModelDeleteResponse,
+    ModelEvaluationResponse,
+    ParentMLReadiness,
+    ParentPredictionResponse,
+    PredictionResponse,
+    RegisteredModel,
+    RetrainOptions,
+    SandboxPredictionRequest,
+    TrainingJobResponse,
+)
+from backend.utils.access import (
+    authorize_student,
+    current_teacher,
+    permissions_for_student,
+    resolve_student,
+    teacher_sections,
+)
 from backend.utils.deps import verify_role
 from backend.utils.eccd_dates import get_official_testing_date
-from backend.utils.eccd_scorer import calculate_decimal_age, calculate_scores, calculate_raw_scores, lookup_standard_score
+from backend.utils.eccd_scorer import (
+    calculate_decimal_age,
+    calculate_raw_scores,
+    calculate_scores,
+    lookup_standard_score,
+)
 from backend.utils.students import parent_student_name
 
 router = APIRouter(prefix="/api/ml", tags=["ML Research"])
@@ -59,10 +107,37 @@ def registered_models(response: Response, user: User = Depends(verify_role(["adm
         raise HTTPException(503, "Model registry is unavailable. Check durable model storage and migration 023.") from None
 
 
-@router.post("/models/retrain", response_model=RegisteredModel)
+@router.get("/models/training-jobs/current", response_model=TrainingJobResponse | None)
+def current_training_job(response: Response, user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = training_jobs.get_job(user.user_id)
+        ensure_fallback()
+        return result
+    except SQLAlchemyError:
+        raise HTTPException(503, "Training jobs unavailable. Check migration 024 and database connectivity.",
+                            headers={"Cache-Control": "no-store"}) from None
+
+
+@router.get("/models/training-jobs/{job_id}", response_model=TrainingJobResponse)
+def training_job(job_id: str, response: Response, user: User = Depends(verify_role(["admin", "super-admin"]))):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = training_jobs.get_job(user.user_id, job_id)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Training jobs unavailable. Check migration 024 and database connectivity.",
+                            headers={"Cache-Control": "no-store"}) from None
+    if result is None:
+        raise HTTPException(404, "Training job not found.", headers={"Cache-Control": "no-store"})
+    return result
+
+
+@router.post("/models/retrain", response_model=RegisteredModel | TrainingJobResponse,
+             responses={202: {"model": TrainingJobResponse, "description": "Training queued; poll owner-only job status."}})
 async def retrain_model(response: Response, file: UploadFile | None = File(None),
                         model_name: str | None = Form(None),
                         include_synthetic_anchor: str = Form("true"),
+                        background: bool = Query(False),
                         user: User = Depends(verify_role(["admin", "super-admin"]))):
     response.headers["Cache-Control"] = "no-store"
     if file is None:
@@ -85,9 +160,21 @@ async def retrain_model(response: Response, file: UploadFile | None = File(None)
         except UnicodeDecodeError:
             raise HTTPException(400, "CSV must use UTF-8 encoding.") from None
         try:
-            return await run_in_threadpool(train_candidate, content, options)
+            await run_in_threadpool(training_frame, content, options.include_synthetic_anchor)
+            job = await run_in_threadpool(training_jobs.create_job, user.user_id, raw, options, background=background)
+            if background:
+                response.status_code = 202
+                ensure_fallback()
+                return job
+            return await run_in_threadpool(training_jobs.run_job, job.job_id, propagate=True)
+        except training_jobs.TrainingBusy as exc:
+            raise HTTPException(409, str(exc)) from None
         except ModelStorageUnavailable as exc:
             raise HTTPException(503, str(exc)) from None
+        except SQLAlchemyError:
+            raise HTTPException(503, "Training jobs unavailable. Explicitly apply migration 024 before training.") from None
+        except training_jobs.JobInterrupted:
+            raise HTTPException(409, "Training was interrupted. Submit again manually.") from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
     finally:

@@ -8,7 +8,14 @@ import argparse
 import json
 from pathlib import Path
 
-from pydantic import EmailStr, Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    EmailStr,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import func, inspect, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -18,14 +25,32 @@ from sqlalchemy.orm import Session
 from backend.config.database import engine
 from backend.config.settings import ENV_FILE_PATH
 from backend.migrations import (
-    adviser_takeover, auth_security_version, eccd_evaluator_tracking,
-    parent_assessment_access, parent_eccd_marks, parent_linking,
-    parent_predictions, parity_batch1, parity_batch2, phase1, phase2,
-    section_ownership, email_only_identity, production_performance, optional_student_lrn,
-    teacher_marked_at, eccd_question_sequence, settings_cleanup, refresh_cookie_sessions, remove_trusted_devices,
-    parent_home_observations, system_name, ml_model_registry,
+    adviser_takeover,
+    auth_security_version,
+    eccd_evaluator_tracking,
+    eccd_question_sequence,
+    email_only_identity,
+    ml_model_registry,
+    ml_training_jobs,
+    optional_student_lrn,
+    parent_assessment_access,
+    parent_eccd_marks,
+    parent_home_observations,
+    parent_linking,
+    parent_predictions,
+    parity_batch1,
+    parity_batch2,
+    phase1,
+    phase2,
+    production_performance,
+    refresh_cookie_sessions,
+    remove_trusted_devices,
+    section_ownership,
+    settings_cleanup,
+    system_name,
+    teacher_marked_at,
 )
-from backend.models import EccdDomain, EccdQuestion, User, SystemSettings
+from backend.models import EccdDomain, EccdQuestion, SystemSettings, User
 from backend.models.user import UserRole
 from backend.schemas.common import validate_password, validate_person_name
 from backend.utils.authentication import revoke_credentials
@@ -57,6 +82,7 @@ MIGRATIONS = (
     (parent_home_observations.VERSION, parent_home_observations.apply_parent_home_observations),
     (system_name.VERSION, system_name.apply_system_name),
     (ml_model_registry.VERSION, ml_model_registry.apply_ml_model_registry),
+    (ml_training_jobs.VERSION, ml_training_jobs.apply_ml_training_jobs),
 )
 
 
@@ -233,6 +259,7 @@ def bootstrap(connection: Connection, credentials: ChairmanSettings, schema: str
         parent_home_observations.check_parent_home_observations,
         system_name.check_system_name,
         ml_model_registry.check_ml_model_registry,
+        ml_training_jobs.check_ml_training_jobs,
     ):
         check(connection, schema)
     counts = seed_eccd(connection, schema)
@@ -257,7 +284,7 @@ def main() -> int:
         print("Bootstrap stopped: invalid INITIAL_CHAIRMAN_* configuration. No changes committed.")
     except (BootstrapError, phase1.MigrationError) as error:
         print(f"Bootstrap stopped: {error}. No changes committed.")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Never expose provider errors or SQL parameters.
         # Database errors can include SQL parameters, hashes, and connection details.
         print(f"Bootstrap stopped ({type(error).__name__}). No changes committed.")
     return 1

@@ -5086,3 +5086,120 @@ the existing Graphify graph and a fresh local Python AST inventory established
 inference callers. Ponytail review introduced no dependencies or extra state.
 These checks do not establish production deployment health, authenticated hosted
 inference, persistent hosting storage or native-device acceptance.
+
+### 2026-11-30 — Durable Supabase model storage implementation (local, not deployed)
+
+Added opt-in ML_MODEL_STORAGE=supabase with private model object storage and an
+isolated PostgreSQL singleton registry. Explicit 023_ml_model_registry adds only
+its private table/ledger entry; separate ORM metadata leaves school backups and
+restores unchanged. Model objects upload before registry commits; checksums are
+verified before deserialization. Applied selection survives complete cache loss.
+Inactive deletion retains durable retry intents. Production local mutations are
+blocked rather than saved to ephemeral files. Existing model/dataset bytes,
+training, inference response contracts and frontend source remain unchanged.
+
+Executed checks (targeted only):
+- test_ml_model_registry.py: 33 passed before adding the durable-path cases.
+- test_ml_model_storage.py + test_ml_model_registry.py: 54 passed; after adding
+  configuration/reload/missing-registry cases and final cache changes, the focused
+  durable/storage selection passed 24 cases (33 unrelated cases deselected).
+- test_ml_registry_migration.py plus the empty-bootstrap/repeatability case in
+  test_seed_supabase.py: 5 passed, 9 deselected, using disposable loopback schemas.
+- test_ml_api.py selected startup/cache/loader/unavailability cases: 3 passed,
+  16 deselected.
+- Existing prediction-model Playwright config with only the Chairman export/train/
+  inspect/apply/inactive-delete flow: 2 passed (desktop/mobile). API responses are
+  mocked; these checks do not prove real production storage or authentication.
+- git diff --check passed. repowise update executed; it reported up to date with
+  stale documentation pages, so final review used source rather than those pages.
+
+Read-only provider discovery confirmed the approved AMES_SYSTEM_ML project and
+existing private photo bucket. No production model bucket, migration, environment
+change, deployment, school-data training or production inference was performed.
+Production rollout remains explicit: protected backup, pause model mutations,
+private ames-ml-models bucket, 023 --check/--apply/--check, configure the existing
+server-only Supabase URL/key plus ML_MODEL_STORAGE/ML_MODEL_BUCKET, and deploy.
+
+### 2026-11-30 — Supabase model storage production release adf20b7
+
+Explicitly authorized deployment and migration completed for the approved targets:
+Render Apolinario Mabini School System / srv-dbfm4p4s728c73dctvf0, Supabase
+AMES_SYSTEM_ML / gqywhrytxzkhpidqxhff and the existing Vercel frontend project.
+The user supplied existing credentials through ignored backend/.env.production.local;
+no secret values or configuration file were published. Their extra .gitignore
+entry and this already-tracked local history remain outside the release commit.
+
+Created and verified a private-ACL, Fernet-encrypted pg_dump public-schema backup
+(excluding refresh-session rows) at
+.tools/ml-storage-release/pre023-20261130T081617Z.dump.enc. Decryption and the
+pg_restore catalog were checked; the separate key remains in that protected
+ignored directory. Backup ciphertext SHA256:
+1b5ce47a02c5504ab8f5b19521a8325e8cd5c565cf7bf7de68c11b2479a55dec.
+
+Provisioned private ames-ml-models with a 52,428,800-byte object limit and no
+client storage policies. Ran the actual Python 023 --check (pending), --apply,
+--check successfully against production using verify-full TLS. Confirmed all
+19 pre-existing school-table definitions were preserved. The singleton registry
+is seeded once with the original model, RLS is enabled, no public policies exist,
+and anon/authenticated have no SELECT permission.
+
+A temporary copy of the original joblib passed real private upload/download,
+SHA256 matching and model deserialization checks; anonymous public download was
+denied (400). The probe was deleted; SQL confirmed zero probe objects or pending
+deletions. No training, activation or school-record mutation was performed.
+
+Merged ML_MODEL_STORAGE=supabase, ML_MODEL_BUCKET=ames-ml-models and the approved
+Supabase project URL into the existing Render service, preserving its existing
+server-only Storage key and every other environment variable. The environment
+update triggered a configuration deploy of the previous commit; the new-commit
+release then followed normally. Added an ML startup bucket check and a safe
+readiness log before publishing so hosted configuration could be verified.
+
+Published only 15 reviewed feature/config/test/guide paths in commit
+adf20b713abfcd839b2e8a6b4d0dd63dfc97e2b1. Staged allowlist/secret checks and
+original model/dataset byte comparisons passed. GitHub's unrelated automatic
+Playwright workflow was skipped with [skip actions], consistent with the user's
+scoped-test requirement. Before release: 61 focused storage/registry/migration
+backend tests passed, plus 2 selected inference tests. The previously executed
+connected Chairman settings Playwright flow passed desktop/mobile (2 tests);
+no browser suite was broadened or rerun for backend-only deployment changes.
+
+Render dep-dc6j3bco3iic73dv9hug became live at 2026-11-30T08:24:02Z. Its actual
+instance srv-dbfm4p4s728c73dctvf0-258fp logged '[ML] Supabase model registry and
+private bucket ready.' at 08:23:58Z. Vercel reported success for the same SHA,
+deployment 5uhJu4EjDvNzMfyoP9s5SRLmydMS. Read-only production checks at
+08:25:13Z confirmed /api/health and /ready 200, database connected, login page
+200, model routes rejecting anonymous access with 401, credentialed model CORS
+and unchanged RegisteredModel response fields. No error-level Render logs were
+returned for that instance from 08:23:50Z through 08:25:24Z. Production SQL still
+showed exactly the original hybrid_1901_5class applied selection. These checks
+establish deployment/configuration/storage health; they are not evidence of an
+authenticated production retraining request or school-data inference.
+
+
+### 2026-11-30 â€” Background training production migration and release checks
+
+Authorized production target: AMES_SYSTEM_ML / gqywhrytxzkhpidqxhff.
+Retained a private-ACL Fernet-encrypted pre-migration public-schema pg_dump at
+.tools/training-job-release/pre024-20261130T140449Z.dump.enc (refresh-session rows
+excluded); decryption and pg_restore catalog checks passed. Its ciphertext SHA256:
+e2b62f5961034477e0255871c89f208e197f55474db4f44b57b92719890c3a2b.
+The separate encryption key and production credentials remain private/ignored.
+
+Ran actual Python 024 --check (pending), --apply and --check with verify-full TLS.
+Final maintenance verification initially lost its guard connection; added keepalive
+queries and reran the idempotent check/apply/check successfully. Verified zero job
+rows, all 20 pre-existing public table definitions and unchanged registry contents.
+The maintenance transaction held the worker lease and paused registry writes.
+RLS is enabled, job policies are absent and anon/authenticated have no access.
+The existing private model bucket now accepts text/csv alongside model artifacts,
+with the same object limit and no client Storage policies.
+
+After lint fixes: 76 focused backend tests and all 26 prediction-model Playwright
+checks passed, including mocked progress past ten minutes and reload/offline
+recovery. Both frontend TypeScript projects, scoped ESLint/Prettier and Ruff on
+all 13 modified Python files passed. All 19 changed/untracked files passed the
+source-derived identity/secret audit (31 readable private workbooks, one invalid).
+Four protected model/training/dataset files remain Git-identical to HEAD.
+Browser mocks do not establish authenticated production training acceptance.
+No production training, model activation or school-record mutation was performed.

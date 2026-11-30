@@ -1,14 +1,14 @@
 """Trusted model registry: private PostgreSQL/Supabase in production, local in development."""
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
-from contextvars import ContextVar
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import tempfile
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from pathlib import Path
 from threading import RLock
 
 from sqlalchemy import select
@@ -16,8 +16,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.config.database import SessionLocal
 from backend.config.settings import settings
-from backend.ml.common import ARTIFACTS
 from backend.ml import model_storage
+from backend.ml.common import ARTIFACTS
 from backend.models.ml_registry import MLModelRegistry
 from backend.schemas.ml import RegisteredModel
 
@@ -33,15 +33,16 @@ def remote_storage() -> bool:
 
 
 @contextmanager
-def database_registry(*, lock: bool = False):
+def database_registry(*, lock: bool = False, session=None):
     current = _database_row.get()
     if current is not None:
         yield current
         return
     try:
-        with SessionLocal.begin() as session:
+        # Borrowed transactions must take the same Python-before-database lock order.
+        with (_lock if lock else nullcontext()), (SessionLocal.begin() if session is None else nullcontext(session)) as db:
             query = select(MLModelRegistry).where(MLModelRegistry.registry_id == 1)
-            row = session.execute(query.with_for_update() if lock else query).scalar_one_or_none()
+            row = db.execute(query.with_for_update() if lock else query).scalar_one_or_none()
             if row is None:
                 raise model_storage.ModelStorageUnavailable("Model registry is not initialized; explicitly apply migration 023.")
             token = _database_row.set(row)
@@ -193,7 +194,7 @@ def active_model_path() -> Path:
         return resolve_artifact(next(row["model_file"] for row in read_registry() if row["is_active"]))
 
 
-def register_model(model: dict) -> None:
+def register_model(model: dict, on_uploaded=None) -> None:
     model = RegisteredModel.model_validate(model).model_dump(mode="json")
     with registry_lock():
         models = read_registry()
@@ -208,6 +209,8 @@ def register_model(model: dict) -> None:
             row.artifact_hashes = {**row.artifact_hashes, model["model_file"]: hashlib.sha256(content).hexdigest()}
             # If the commit's outcome is uncertain, retain the uploaded object:
             # deleting it here could destroy a successfully registered model.
+        if on_uploaded is not None:
+            on_uploaded()
         write_registry([*models, model])
 
 

@@ -9,6 +9,7 @@ import {
   Chip,
   CircularProgress,
   FormControlLabel,
+  LinearProgress,
   Stack,
   Table,
   TableBody,
@@ -83,6 +84,18 @@ interface ConfigurationDraft {
   include_synthetic_anchor: boolean;
   model_name: string;
 }
+export interface TrainingJob {
+  job_id: string;
+  state: "queued" | "running" | "succeeded" | "failed" | "interrupted";
+  stage: string;
+  percentage: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  heartbeat_at: string;
+  model_id: string | null;
+  error_message: string | null;
+}
 const percent = (value: number | null) =>
   value === null
     ? "Not available (no real rows)"
@@ -122,6 +135,88 @@ export default function PredictionModelConfiguration() {
   const [trainedModel, setTrainedModel] = useState<RegisteredModel | null>(
     null,
   );
+  const [job, setJob] = useState<TrainingJob | null>(null);
+  const [jobRefresh, setJobRefresh] = useState<number>(0);
+  const [jobUnavailable, setJobUnavailable] = useState<boolean>(
+    !navigator.onLine,
+  );
+  const [clock, setClock] = useState<number>(() => Date.now());
+  const notifiedJob = useRef<string>("");
+  const trainingActive = job?.state === "queued" || job?.state === "running";
+  const controlsDisabled = busy !== null || trainingActive;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let pending = false;
+    let watching = true;
+    const check = async () => {
+      if (!navigator.onLine) {
+        setJobUnavailable(true);
+        return;
+      }
+      if (document.visibilityState !== "visible" || pending || !watching)
+        return;
+      pending = true;
+      setClock(Date.now());
+      try {
+        const { data } = await API.get<TrainingJob | null>(
+          "/api/ml/models/training-jobs/current",
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setJob(data);
+        setJobUnavailable(false);
+        if (!data) {
+          watching = false;
+        } else if (data.state === "succeeded" && data.model_id) {
+          const listing = await API.get<RegisteredModel[]>("/api/ml/models", {
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          setModels(listing.data);
+          const candidate = listing.data.find(
+            (entry) => entry.model_id === data.model_id,
+          );
+          if (candidate && notifiedJob.current !== data.job_id) {
+            notifiedJob.current = data.job_id;
+            setSelectedId(candidate.model_id);
+            if (!candidate.is_active) setTrainedModel(candidate);
+          }
+          watching = false;
+        } else if (data.state === "failed" || data.state === "interrupted") {
+          if (notifiedJob.current !== data.job_id) {
+            notifiedJob.current = data.job_id;
+            setError(
+              data.error_message ||
+                "Training could not complete. Submit again manually.",
+            );
+          }
+          watching = false;
+        }
+      } catch {
+        if (!controller.signal.aborted) setJobUnavailable(true);
+      } finally {
+        pending = false;
+      }
+    };
+    const wake = () => {
+      watching = true;
+      void check();
+    };
+    const offline = () => setJobUnavailable(true);
+    void check();
+    const timer = window.setInterval(() => void check(), 5000);
+    window.addEventListener("online", wake);
+    window.addEventListener("offline", offline);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("online", wake);
+      window.removeEventListener("offline", offline);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [jobRefresh]);
   const singleClassError =
     /single[- ]class|100% Average|only '.+' outcomes \(1 category\)|at least (?:two|2) categories|requires (?:examples across )?multiple categories/i.test(
       error,
@@ -178,10 +273,10 @@ export default function PredictionModelConfiguration() {
     (model) => model.model_id === deleteId && !model.is_active,
   );
   const registryDisabled =
-    busy !== null || modelsLoading || Boolean(modelsError);
+    controlsDisabled || modelsLoading || Boolean(modelsError);
 
   const run = async (action: NonNullable<typeof busy>) => {
-    if (processing.current) return;
+    if (processing.current || trainingActive) return;
     if (!navigator.onLine) {
       setTrainedModel(null);
       setError(
@@ -224,15 +319,14 @@ export default function PredictionModelConfiguration() {
           "include_synthetic_anchor",
           String(values.include_synthetic_anchor),
         );
-        const { data } = await API.post<RegisteredModel>(
+        const { data } = await API.post<TrainingJob>(
           "/api/ml/models/retrain",
           form,
-          { timeout: 600000 },
+          { params: { background: true } },
         );
-        setModels((current) => [...current, data]);
-        setSelectedId(data.model_id);
-        setModelsRefresh((value) => value + 1);
-        setTrainedModel(data);
+        setJob(data);
+        setJobUnavailable(!navigator.onLine);
+        setJobRefresh((value) => value + 1);
       } else if (action === "activate") {
         const target = trainedModel || selected;
         if (!target || target.is_active || registryDisabled) return;
@@ -272,6 +366,7 @@ export default function PredictionModelConfiguration() {
           : errorMessage(err),
       );
       setTrainedModel(null);
+      if (action === "train") setJobRefresh((value) => value + 1);
       if (action === "activate" || action === "delete")
         setModelsRefresh((value) => value + 1);
     } finally {
@@ -520,7 +615,9 @@ export default function PredictionModelConfiguration() {
         )}
         <Box>
           <Button
-            disabled={busy !== null || previewLoading || Boolean(previewError)}
+            disabled={
+              controlsDisabled || previewLoading || Boolean(previewError)
+            }
             onClick={() => void run("export")}
             startIcon={
               busy === "export" ? (
@@ -589,7 +686,7 @@ export default function PredictionModelConfiguration() {
             type="file"
             aria-label="Drop a .csv dataset here or choose a file"
             accept=".csv,text/csv"
-            disabled={busy !== null}
+            disabled={controlsDisabled}
             onChange={(event) => {
               chooseDataset(event.target.files?.[0]);
               event.target.value = "";
@@ -605,7 +702,7 @@ export default function PredictionModelConfiguration() {
                 : "Drag and drop your encoded .csv file here, or click to browse"
             }
             aria-describedby="model-dataset-format"
-            disabled={busy !== null}
+            disabled={controlsDisabled}
             onClick={() => fileInput.current?.click()}
             sx={{
               position: "absolute",
@@ -651,7 +748,7 @@ export default function PredictionModelConfiguration() {
               <Button
                 small
                 variant="secondary"
-                disabled={busy !== null}
+                disabled={controlsDisabled}
                 className="relative pointer-events-auto self-end sm:self-auto"
                 onClick={() => {
                   void dataset
@@ -698,7 +795,7 @@ export default function PredictionModelConfiguration() {
           label="Custom model label (optional)"
           value={values.model_name}
           maxLength={120}
-          disabled={busy !== null}
+          disabled={controlsDisabled}
           onChange={(event) =>
             change({ ...values, model_name: event.target.value })
           }
@@ -708,7 +805,7 @@ export default function PredictionModelConfiguration() {
           control={
             <Checkbox
               checked={values.include_synthetic_anchor}
-              disabled={busy !== null}
+              disabled={controlsDisabled}
               onChange={(_, checked) =>
                 change({ ...values, include_synthetic_anchor: checked })
               }
@@ -716,9 +813,12 @@ export default function PredictionModelConfiguration() {
           }
           label="Anchor with 1,500 DepEd-norm synthetic records if not already in CSV (Recommended)"
         />
-        <Box>
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          sx={{ gap: 2, alignItems: { md: "center" } }}
+        >
           <Button
-            disabled={!dataset.file || busy !== null}
+            disabled={!dataset.file || controlsDisabled}
             onClick={() => void run("train")}
             startIcon={
               busy === "train" ? (
@@ -726,13 +826,45 @@ export default function PredictionModelConfiguration() {
               ) : undefined
             }
           >
-            {busy === "train" ? "Training New Model…" : "Train New Model"}
+            {busy === "train" ? "Submitting…" : "Train New Model"}
           </Button>
-        </Box>
-        {busy === "train" && (
-          <p role="status" className="text-sm text-gray-500">
-            Training may take several minutes. Keep this page open. The applied
-            model stays in use until you apply a saved candidate.
+          {(job || jobUnavailable) && (
+            <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
+              <p role="status" className="text-sm text-gray-500">
+                {jobUnavailable
+                  ? "Progress unavailable; reconnect to check"
+                  : `Training: ${job?.percentage}% · ${job?.stage}`}
+                {job && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {Math.floor(
+                      Math.max(
+                        0,
+                        (job.finished_at
+                          ? Date.parse(job.finished_at)
+                          : clock) - Date.parse(job.created_at),
+                      ) / 60000,
+                    )}
+                    m elapsed
+                  </>
+                )}
+              </p>
+              {job && (
+                <LinearProgress
+                  variant="determinate"
+                  value={job.percentage}
+                  aria-label="Model training progress"
+                  sx={{ borderRadius: 3 }}
+                />
+              )}
+            </Stack>
+          )}
+        </Stack>
+        {trainingActive && (
+          <p className="text-sm text-gray-500">
+            Training continues after you leave this page. The applied model
+            stays in use until you apply a saved candidate.
           </p>
         )}
         <p className="text-xs text-gray-500">

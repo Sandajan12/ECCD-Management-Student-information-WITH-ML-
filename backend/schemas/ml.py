@@ -178,6 +178,19 @@ class RetrainOptions(BaseModel):
     include_synthetic_anchor: bool = True
 
 
+class TrainingJobResponse(BaseModel):
+    job_id: str
+    state: Literal["queued", "running", "succeeded", "failed", "interrupted"]
+    stage: str
+    percentage: int = Field(ge=0, le=100)
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    heartbeat_at: datetime
+    model_id: str | None
+    error_message: str | None
+
+
 class CalibrationScores(BaseModel):
     # Multiclass Brier is the mean sum of squared class-probability errors.
     brier_score: float
