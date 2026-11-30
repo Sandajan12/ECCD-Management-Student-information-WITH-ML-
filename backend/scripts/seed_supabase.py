@@ -23,7 +23,7 @@ from backend.migrations import (
     parent_predictions, parity_batch1, parity_batch2, phase1, phase2,
     section_ownership, email_only_identity, production_performance, optional_student_lrn,
     teacher_marked_at, eccd_question_sequence, settings_cleanup, refresh_cookie_sessions, remove_trusted_devices,
-    parent_home_observations, system_name,
+    parent_home_observations, system_name, ml_model_registry,
 )
 from backend.models import EccdDomain, EccdQuestion, User, SystemSettings
 from backend.models.user import UserRole
@@ -56,6 +56,7 @@ MIGRATIONS = (
     (remove_trusted_devices.VERSION, remove_trusted_devices.apply_remove_trusted_devices),
     (parent_home_observations.VERSION, parent_home_observations.apply_parent_home_observations),
     (system_name.VERSION, system_name.apply_system_name),
+    (ml_model_registry.VERSION, ml_model_registry.apply_ml_model_registry),
 )
 
 
@@ -231,6 +232,7 @@ def bootstrap(connection: Connection, credentials: ChairmanSettings, schema: str
         remove_trusted_devices.check_remove_trusted_devices,
         parent_home_observations.check_parent_home_observations,
         system_name.check_system_name,
+        ml_model_registry.check_ml_model_registry,
     ):
         check(connection, schema)
     counts = seed_eccd(connection, schema)

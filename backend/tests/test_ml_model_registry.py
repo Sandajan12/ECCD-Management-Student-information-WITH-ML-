@@ -1,5 +1,6 @@
 """Registry/retraining endpoints with temporary files and invented learner rows."""
 import copy
+import hashlib
 import shutil
 
 from fastapi import FastAPI, Request
@@ -8,12 +9,18 @@ import joblib
 import pandas as pd
 import pytest
 from sklearn.ensemble import RandomForestClassifier
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
+from backend.config.settings import settings
 from backend.ml import inference, model_registry as registry, retraining
+from backend.ml import model_storage
 from backend.ml.common import ARTIFACTS, FEATURES, TARGET
 from backend.ml.dataset_encoder import dataset_csv, encode_row, synthetic_records
 from backend.ml.train_random_forest import make_pipeline
 from backend.models import User
+from backend.models.ml_registry import MLModelRegistry
 from backend.models.user import UserRole
 from backend.routes.ml import router
 from backend.utils.deps import get_current_user
@@ -57,6 +64,187 @@ def fast_forest(monkeypatch):
 
     monkeypatch.setattr(retraining, "make_pipeline", factory)
     return pipelines
+
+
+@pytest.fixture
+def durable_registry(client, tmp_path, monkeypatch):
+    original = registry.read_registry()
+    content = registry.artifact_path(original[0]["model_file"]).read_bytes()
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    MLModelRegistry.__table__.create(engine)
+    sessions = sessionmaker(bind=engine)
+    with sessions.begin() as db:
+        db.add(MLModelRegistry(registry_id=1, models=original,
+                              artifact_hashes={original[0]["model_file"]: hashlib.sha256(content).hexdigest()},
+                              pending_deletions=[]))
+    monkeypatch.setattr(registry, "SessionLocal", sessions)
+    monkeypatch.setattr(settings, "ML_MODEL_STORAGE", "supabase")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(registry, "CACHE_DIRECTORY", cache)
+    objects, downloads = {}, []
+    monkeypatch.setattr(model_storage, "check_bucket", lambda: None)
+
+    def upload_file(filename, content):
+        assert filename not in objects
+        objects[filename] = content
+
+    def download_file(filename):
+        downloads.append(filename)
+        return objects[filename]
+
+    monkeypatch.setattr(model_storage, "upload_artifact", upload_file)
+    monkeypatch.setattr(model_storage, "download_artifact", download_file)
+    monkeypatch.setattr(model_storage, "delete_artifact", lambda filename: objects.pop(filename, None))
+    yield sessions, objects, downloads
+    engine.dispose()
+
+
+def test_durable_retrain_apply_and_inference_survive_complete_cache_loss(client, durable_registry, baseline, fast_forest):
+    _, objects, downloads = durable_registry
+    rows = [row for label in inference.MODEL_CLASSES for row in [r for r in baseline if r[TARGET] == label][:5]]
+    response = upload(client, rows, include_synthetic_anchor="false")
+    assert response.status_code == 200, response.text
+    candidate = response.json()
+    assert candidate["is_active"] is False
+    assert candidate["model_file"] in objects
+    assert len(fast_forest) == 6
+    assert client.post(f"/api/ml/models/{candidate['model_id']}/activate").status_code == 200
+    profile = {key: rows[0][key] for key in FEATURES}
+    before = inference.predict_student(profile)
+    # A fresh process has no model cache or uploaded CSV, only durable state.
+    for path in registry.CACHE_DIRECTORY.iterdir():
+        path.unlink()
+    inference.load_model.cache_clear()
+    assert inference.predict_student(profile) == before
+    listing = client.get("/api/ml/models")
+    assert listing.status_code == 200
+    assert [row["model_id"] for row in listing.json() if row["is_active"]] == [candidate["model_id"]]
+    assert len(downloads) == 2
+    assert all("artifact_hashes" not in row for row in listing.json())
+
+
+def test_durable_upload_failure_cannot_register_a_candidate(client, durable_registry, monkeypatch):
+    _, objects, _ = durable_registry
+    original = registry.read_registry()
+    candidate = {**original[0], "model_id": "upload_failure", "model_file": "upload_failure.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes(b"candidate")
+
+    def fail(*args):
+        raise model_storage.ModelStorageUnavailable("Storage upload failed.")
+
+    monkeypatch.setattr(model_storage, "upload_artifact", fail)
+    with pytest.raises(model_storage.ModelStorageUnavailable):
+        registry.register_model(candidate)
+    assert registry.read_registry() == original
+    assert objects == {}
+
+
+def test_database_failure_after_upload_preserves_previous_selection_and_object(durable_registry, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    _, objects, _ = durable_registry
+    original = registry.read_registry()
+    candidate = {**original[0], "model_id": "commit_failure", "model_file": "commit_failure.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes(b"candidate")
+
+    def fail(*args):
+        raise SQLAlchemyError("internal-database-error")
+
+    monkeypatch.setattr(registry, "write_registry", fail)
+    with pytest.raises(model_storage.ModelStorageUnavailable) as error:
+        registry.register_model(candidate)
+    assert "internal-database-error" not in str(error.value)
+    assert registry.read_registry() == original
+    assert candidate["model_file"] in objects
+
+
+def test_remote_checksum_is_checked_before_joblib_deserialization(client, durable_registry, monkeypatch):
+    _, objects, _ = durable_registry
+    original = registry.read_registry()[0]
+    candidate = {**original, "model_id": "tampered", "model_file": "tampered.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes(b"trusted-original")
+    registry.register_model(candidate)
+    objects[candidate["model_file"]] = b"tampered-content"
+    monkeypatch.setattr(inference, "_load_model", lambda path: pytest.fail("Unverified model was deserialized"))
+    response = client.post("/api/ml/models/tampered/activate")
+    assert response.status_code == 503
+    assert "checksum" in response.json()["detail"]
+    assert registry.read_registry()[0]["is_active"] is True
+
+
+def test_durable_delete_preserves_active_and_retries_private_file_cleanup(client, durable_registry, monkeypatch):
+    sessions, objects, _ = durable_registry
+    original = registry.read_registry()[0]
+    candidate = {**original, "model_id": "inactive", "model_file": "inactive.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes(b"candidate")
+    registry.register_model(candidate)
+    assert client.delete(f"/api/ml/models/{original['model_id']}").status_code == 400
+
+    def fail(*args):
+        raise model_storage.ModelStorageUnavailable("Delete temporarily unavailable.")
+
+    monkeypatch.setattr(model_storage, "delete_artifact", fail)
+    assert client.delete("/api/ml/models/inactive").status_code == 200
+    assert registry.read_registry() == [original]
+    with sessions() as db:
+        assert db.get(MLModelRegistry, 1).pending_deletions == ["inactive.joblib"]
+    monkeypatch.setattr(model_storage, "delete_artifact", lambda filename: objects.pop(filename))
+    registry.retry_pending_deletions()
+    assert objects == {}
+    with sessions() as db:
+        assert db.get(MLModelRegistry, 1).pending_deletions == []
+
+
+def test_storage_failure_stops_before_expensive_training(client, durable_registry, baseline, fast_forest, monkeypatch):
+    def fail():
+        raise model_storage.ModelStorageUnavailable("Private model bucket is unavailable.")
+
+    monkeypatch.setattr(model_storage, "check_bucket", fail)
+    response = plain_upload(client, real_rows(baseline))
+    assert response.status_code == 503
+    assert "bucket" in response.json()["detail"]
+    assert fast_forest == []
+
+
+def test_production_cannot_train_on_ephemeral_local_disk(client, baseline, fast_forest, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "ML_MODEL_STORAGE", "local")
+    response = plain_upload(client, real_rows(baseline))
+    assert response.status_code == 503
+    assert "durable" in response.json()["detail"]
+    assert fast_forest == []
+
+
+def test_registry_is_outside_school_backup_and_restore_metadata():
+    from backend.models import Base
+
+    assert MLModelRegistry.__tablename__ not in Base.metadata.tables
+
+
+def test_missing_durable_registry_returns_503_without_reseeding(client, durable_registry):
+    sessions, _, _ = durable_registry
+    with sessions.begin() as db:
+        db.delete(db.get(MLModelRegistry, 1))
+    response = client.get("/api/ml/models")
+    assert response.status_code == 503
+    with sessions() as db:
+        assert db.get(MLModelRegistry, 1) is None
+
+
+def test_failed_activation_reload_rolls_back_durable_selection(client, durable_registry, monkeypatch):
+    original = registry.read_registry()[0]
+    candidate = {**original, "model_id": "reload_failure", "model_file": "reload_failure.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes((ARTIFACTS / original["model_file"]).read_bytes())
+    registry.register_model(candidate)
+
+    def fail():
+        raise ValueError("Unable to reload candidate")
+
+    monkeypatch.setattr(inference, "reload_active_model", fail)
+    response = client.post("/api/ml/models/reload_failure/activate")
+    assert response.status_code == 400
+    assert [row["model_id"] for row in registry.read_registry() if row["is_active"]] == [original["model_id"]]
 
 
 def upload(client, rows, **options):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from datetime import datetime, timezone
 from io import StringIO
 import uuid
@@ -81,6 +82,7 @@ def training_frame(content: str, include_synthetic_anchor: bool) -> pd.DataFrame
 
 
 def train_candidate(content: str, options: RetrainOptions) -> dict:
+    registry.check_training_storage()
     frame = training_frame(content, options.include_synthetic_anchor)
     labels = sorted(frame[TARGET].unique().tolist())
     probabilities = np.zeros((len(frame), len(labels)))
@@ -123,6 +125,8 @@ def train_candidate(content: str, options: RetrainOptions) -> dict:
             joblib.dump({"pipeline": pipeline, "metadata": {"features": FEATURES, "target": TARGET,
                 "supported_classes": labels, "unsupported_classes": [label for label in LABELS if label not in labels],
                 "train_count": len(frame), "outer_folds": 5, "seed": SEED}}, handle, compress=3)
+            handle.flush()
+            os.fsync(handle.fileno())
         except Exception:
             handle.close()
             path.unlink(missing_ok=True)

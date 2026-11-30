@@ -13,6 +13,7 @@ from backend.config.database import get_db
 from backend.ml.common import ARTIFACTS, DOMAINS, DOMAIN_NAMES, sandbox_composites
 from backend.ml.inference import predict_student, MODEL_CLASSES
 from backend.ml import model_registry
+from backend.ml.model_storage import ModelStorageUnavailable
 from backend.ml.retraining import train_candidate
 from backend.ml.dataset_encoder import (
     MAX_CSV_BYTES, DatasetUnavailable, build_dataset, dataset_csv, demographic_features,
@@ -52,7 +53,10 @@ NOTICE = "Educational research prototype for instructional planning, not a forma
 @router.get("/models", response_model=list[RegisteredModel])
 def registered_models(response: Response, user: User = Depends(verify_role(["admin", "super-admin"]))):
     response.headers["Cache-Control"] = "no-store"
-    return model_registry.read_registry()
+    try:
+        return model_registry.read_registry()
+    except (OSError, ValueError):
+        raise HTTPException(503, "Model registry is unavailable. Check durable model storage and migration 023.") from None
 
 
 @router.post("/models/retrain", response_model=RegisteredModel)
@@ -82,6 +86,8 @@ async def retrain_model(response: Response, file: UploadFile | None = File(None)
             raise HTTPException(400, "CSV must use UTF-8 encoding.") from None
         try:
             return await run_in_threadpool(train_candidate, content, options)
+        except ModelStorageUnavailable as exc:
+            raise HTTPException(503, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
     finally:
@@ -96,6 +102,8 @@ def activate_registered_model(model_id: str, response: Response,
         return model_registry.activate_model(model_id)
     except KeyError:
         raise HTTPException(404, "Model not found.") from None
+    except ModelStorageUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
     except (OSError, ValueError, TypeError, AttributeError):
         raise HTTPException(400, "Model artifact is unavailable or incompatible; the applied model was preserved.") from None
 
@@ -106,6 +114,8 @@ def delete_registered_model(model_id: str, user: User = Depends(verify_role(["ad
         model_registry.delete_model(model_id)
     except KeyError:
         raise HTTPException(404, "Model not found.") from None
+    except ModelStorageUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return ModelDeleteResponse(model_id=model_id)

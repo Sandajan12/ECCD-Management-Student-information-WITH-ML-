@@ -214,7 +214,7 @@ carry-forward uses the per-question rules in section 7 on both parent clients.
 | Workspace | Root `pnpm-workspace.yaml` includes frontend and retains separate lockfiles; frontend has matching pnpm 12 YAML overrides and its own package-manager pin for isolated installs; automatic dependency verification before scripts is disabled |
 | Spreadsheets | openpyxl handles active workbook import/export; pandas is installed |
 | ML | V1 sigmoid-calibrated standalone Random Forest, joblib artifact, 18 PRE/demographic inputs (five household fields excluded), five supported POST outcomes; shared teacher/parent inference |
-| Migrations | Python migrations 001–022; startup checks required schema without applying migrations. All upgrades, including 016/021/022, are explicit. 018 retires three branding columns after the matching app is deployed. No active Alembic setup, pyproject.toml, or uv.lock |
+| Migrations | Python migrations 001–023; startup checks required schema without applying migrations. All upgrades, including 016/021/022/023, are explicit. 018 retires three branding columns after the matching app is deployed; 023 adds isolated durable model-registry state. No active Alembic setup, pyproject.toml, or uv.lock |
 
 Exact dependency versions belong to manifests/lockfiles. Do not assume another
 environment named `.venv` uses Python 3.12. Root and frontend workspace YAML
@@ -463,7 +463,7 @@ are configured, the explicit bootstrap is:
 uv run --no-project --python .venv312 python -m backend.scripts.seed_supabase --apply
 ```
 
-It applies pending **001–022** in order, seeds matching reference data and
+It applies pending **001–023** in order, seeds matching reference data and
 provisions the environment-configured Chairman in one transaction. Repeated
 runs preserve accounts/reference rows; conflicting reference data aborts.
 Existing databases need missing feature upgrades in order; use the migration
@@ -594,7 +594,7 @@ backups and cleared on restore, never restored as active sessions.
 Migration 019_refresh_cookie_sessions is explicit and additive: apply/check it
 before deploying this backend; startup checks and never auto-applies it. Enable
 RLS and revoke PUBLIC/anon/authenticated access; only the direct database backend
-uses this table. Fresh bootstrap includes 001–022.
+uses this table. Fresh bootstrap includes 001–023.
 
 JWTs bind to live credentials and persistent security version. Inactive/pending
 accounts cannot use protected services. Credential changes, archive/restore and
@@ -1097,7 +1097,7 @@ evaluation history, permission masking, official scoring and durable drafts.
 
 ## 11. Current ML service and verification
 
-### File-based model registry and explicit retraining
+### Durable model registry and explicit retraining
 
 Chairman Settings ends with **Prediction Model Configuration**, containing
 dataset encoding/export and model training/registry panels. Both dataset source
@@ -1153,8 +1153,12 @@ RAM session restoration, visits only `/chairman/settings` and
 `/teacher/ml-insights`, and does not establish production JWT acceptance, real
 dataset extraction, actual retraining or hosted registry persistence.
 
+With `ML_MODEL_STORAGE=local` (development default),
 `backend/ml/artifacts/model_registry.json` is the runtime source for the applied
-model, initially `rf_hybrid_1901_5class.joblib`. Registry entries include UTC
+model, initially `rf_hybrid_1901_5class.joblib`. With `ML_MODEL_STORAGE=supabase`,
+the private PostgreSQL `ml_model_registry` singleton is authoritative and new
+artifacts live in the private `ML_MODEL_BUCKET` (default `ames-ml-models`).
+Registry entries include UTC
 creation timestamps, real/synthetic counts, all five category counts, pooled
 OOF accuracy, macro/weighted F1, real-only accuracy, per-class results and
 numerical calibration scores. Initial calibration scores come from the existing
@@ -1193,8 +1197,9 @@ use the retraining endpoint for candidates.
 Activation validates the candidate, atomically changes the registry and calls
 `reload_active_model()` immediately. Every default inference lookup resolves
 the registry, including across local worker processes; explicit artifact paths
-remain available for tests/offline callers. Registry writes use process/thread
-locking and atomic replacement. Failed validation preserves the active entry.
+remain available for tests/offline callers. Local registry writes use process/thread
+locking and atomic replacement; Supabase registry writes use a PostgreSQL row lock
+and transaction across workers. Failed validation preserves the active entry.
 Delete removes an inactive entry and its artifact only; deleting the applied
 model returns 400, `Cannot delete the currently applied model`. Other retained
 legacy/research artifacts and metrics/plot endpoints remain unchanged; those
@@ -1202,13 +1207,53 @@ endpoints continue to describe the original hybrid evaluation, while `/models`
 provides candidate-specific metrics. Do not interpret old plots as new-model
 diagnostics.
 
-The registry directory and candidate files require writable, durable storage.
-A filesystem registry alone does not survive an ephemeral hosting disk reset or
-synchronize separate hosts; provision/preserve that storage before production
-use. No deployment/storage provisioning or database upgrade is part of this
-implementation. Focused checks live in `backend/tests/test_ml_model_registry.py`;
-they use temporary registries/artifacts and small real calibrated RFs, never
-production registry mutations or school-data retraining.
+Production model mutations require `ML_MODEL_STORAGE=supabase`; local mode is
+read-only in production to prevent saving candidates to ephemeral Render files.
+The existing server-only `SUPABASE_STORAGE_URL` and
+`SUPABASE_STORAGE_SERVICE_KEY` also authorize model storage. Provision a separate
+private `ames-ml-models` bucket with no client policies and a 50 MiB file limit;
+never expose its service key or accept uploaded joblib files. Only the CSV trainer
+creates candidates. Upload immutable unique objects before registering their
+SHA-256 hashes. A successful registry commit is required before reporting training
+success. Failed/uncertain commits retain uploaded objects rather than risk deleting
+a committed model; reconcile unreferenced objects manually.
+
+Explicit migration `023_ml_model_registry` creates only `ml_model_registry` and
+its ledger entry, seeds the current bundled registry/checksums once, and revokes
+public/anon/authenticated table access with RLS and no public policies. Its ORM
+metadata is separate from school tables, so school backups/restores do not
+include or reset models. Retain a protected backup, pause model mutations, then
+run from the repository root with the intended database configured:
+
+```powershell
+uv run --no-project --python .venv312 python -m backend.migrations.ml_model_registry --check
+uv run --no-project --python .venv312 python -m backend.migrations.ml_model_registry --apply
+uv run --no-project --python .venv312 python -m backend.migrations.ml_model_registry --check
+```
+
+Enable `ML_MODEL_STORAGE=supabase` / `ML_MODEL_BUCKET=ames-ml-models` on the
+approved Render service and deploy the matching backend. Startup only checks 023
+when Supabase model storage is selected; an unavailable model registry leaves
+ordinary school workflows available and model operations return sanitized 503s.
+No startup provisioning or fallback to local model mutations is permitted.
+The original model stays bundled; checksum-verified candidates download into a
+private OS temporary cache outside web assets. Cache loss/restarts do not change
+the database's applied selection. Remote activation remains explicit and active
+deletion remains forbidden. Inactive deletion commits a durable cleanup intent;
+object-store failures retain that intent without restoring the deleted entry.
+Retry cleanup after recovery using:
+
+```powershell
+uv run --no-project --python .venv312 python -c "from backend.ml.model_registry import retry_pending_deletions; retry_pending_deletions()"
+```
+
+Keep independent protected copies of registry state and referenced model objects;
+school-data backups intentionally do not recover them. No Render upgrade is
+required; Supabase free storage/egress limits still apply. Uploaded CSVs remain
+unsaved by the backend. Focused checks live in `backend/tests/test_ml_model_registry.py`,
+`backend/tests/test_ml_model_storage.py` and `backend/tests/test_ml_registry_migration.py`;
+they use temporary registries/artifacts, disposable loopback database schemas and
+small real calibrated RFs, never production mutations or school-data retraining.
 
 ### Configurable read-only dataset encoder
 

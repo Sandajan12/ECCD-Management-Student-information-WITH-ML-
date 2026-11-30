@@ -12,6 +12,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import inspect, text
 from backend.routes import auth, eccd, sections, students, settings, analytics, teachers, messages, backup, eccd_config, chairman, parents, ml
 from backend.ml.inference import warm_inference
+from backend.ml.model_storage import check_bucket as check_model_bucket
 from backend.config.database import SessionLocal, engine
 from backend.migrations.phase2 import check_phase2
 from backend.migrations.optional_student_lrn import check_optional_student_lrn
@@ -38,6 +39,7 @@ from backend.migrations.eccd_question_sequence import check_eccd_question_sequen
 from backend.migrations.refresh_cookie_sessions import check_refresh_cookie_sessions
 from backend.migrations.parent_home_observations import check_parent_home_observations
 from backend.migrations.system_name import check_system_name
+from backend.migrations.ml_model_registry import check_ml_model_registry
 from backend.routes.home_observations import router as home_observations_router
 
 access_logger = logging.getLogger("uvicorn.access")
@@ -90,8 +92,14 @@ def initialize_runtime():
     with SessionLocal() as db:
         seed_reference_data(db)
     try:
+        if runtime_settings.ML_MODEL_STORAGE == "supabase":
+            with engine.begin() as connection:
+                check_ml_model_registry(connection, schema)
+            check_model_bucket()
         warm_inference()
-    except (OSError, ValueError, KeyError, TypeError):
+        if runtime_settings.ML_MODEL_STORAGE == "supabase":
+            logging.getLogger("uvicorn.error").info("[ML] Supabase model registry and private bucket ready.")
+    except (OSError, ValueError, KeyError, TypeError, MigrationError):
         logging.getLogger("uvicorn.error").error("ML research artifacts unavailable; prediction endpoints will return 503.")
 
 
