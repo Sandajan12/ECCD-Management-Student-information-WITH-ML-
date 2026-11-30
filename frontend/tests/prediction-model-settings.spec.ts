@@ -344,7 +344,9 @@ test("completed background job is recovered on mount without training or applyin
     name: "New Model Trained Successfully",
   });
   await expect(dialog).toContainText("Inactive");
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Keep Inactive", exact: true })
+    .click();
   await expect(
     page.getByRole("region", { name: "Model details inspector" }),
   ).toContainText("Candidate");
@@ -622,7 +624,7 @@ test("Chairman prediction configuration exports, trains, inspects, applies and c
   await train.click();
   await page
     .getByRole("dialog", { name: "New Model Trained Successfully" })
-    .getByRole("button", { name: "Close", exact: true })
+    .getByRole("button", { name: "Keep Inactive", exact: true })
     .click();
   await expect(
     list.getByRole("button", { name: "Research candidate", exact: true }),
@@ -795,7 +797,11 @@ for (const scenario of [
   });
 }
 
-for (const action of ["Close", "Apply This Model Now", "activation error"]) {
+for (const action of [
+  "Keep Inactive",
+  "Apply This Model Now",
+  "activation error",
+]) {
   test(`retraining success modal: ${action}`, async ({ page }) => {
     const { requests, errors } = await setup(page);
     if (action === "activation error") {
@@ -841,7 +847,6 @@ for (const action of ["Close", "Apply This Model Now", "activation error"]) {
       "0.8800",
       "Real-Student Accuracy",
       "85.00%",
-      "Inactive",
       "Live predictions remain unchanged until you apply it.",
     ]) {
       await expect(
@@ -851,6 +856,40 @@ for (const action of ["Close", "Apply This Model Now", "activation error"]) {
         }),
       ).toBeVisible();
     }
+    const modelHeader = dialog.getByRole("group", {
+      name: "Trained model summary",
+    });
+    await expect(
+      modelHeader.getByText("Research candidate", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      modelHeader.getByText("Inactive", { exact: true }),
+    ).toBeVisible();
+    const title = dialog.getByRole("heading", {
+      name: "New Model Trained Successfully",
+    });
+    const badge = title
+      .locator('[aria-hidden="true"]')
+      .filter({ has: page.locator("svg") });
+    await expect(badge).toHaveCSS("background-color", "rgb(220, 252, 231)");
+    await expect(badge).toHaveCSS("color", "rgb(22, 163, 74)");
+    await expect(badge).toHaveCSS("border-radius", "50%");
+    const badgeBounds = await badge.boundingBox();
+    const titleBounds = await title
+      .getByText("New Model Trained Successfully", { exact: true })
+      .boundingBox();
+    expect(
+      badgeBounds &&
+        titleBounds &&
+        badgeBounds.x + badgeBounds.width <= titleBounds.x,
+    ).toBeTruthy();
+    const headerBounds = await modelHeader.boundingBox();
+    const metricsBounds = await dialog.locator("dl").boundingBox();
+    expect(
+      headerBounds &&
+        metricsBounds &&
+        headerBounds.y + headerBounds.height <= metricsBounds.y,
+    ).toBeTruthy();
     expect(
       requests.filter((request) => request.path.endsWith("/activate")),
     ).toHaveLength(0);
@@ -911,6 +950,110 @@ for (const action of ["Close", "Apply This Model Now", "activation error"]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("duplicate custom model labels block training only while idle", async ({
+  page,
+}) => {
+  const { requests, errors } = await setup(page);
+  const duplicateMessage =
+    "A saved model with this name already exists. Enter a different label or leave blank.";
+  let currentJob: TrainingJob | null = null;
+  let includeNewModel = false;
+  let finishUpload = () => {};
+  const upload = new Promise<void>((resolve) => {
+    finishUpload = resolve;
+  });
+  await page.route("**/api/ml/models/retrain?*", async (route) => {
+    await upload;
+    currentJob = trainingJob({
+      state: "running",
+      stage: "Training",
+      percentage: 10,
+    });
+    await route.fulfill({ status: 202, json: currentJob });
+  });
+  await page.route("**/api/ml/models/training-jobs/current", (route) =>
+    route.fulfill({ json: currentJob }),
+  );
+  await page.route("**/api/ml/models", (route) =>
+    route.fulfill({
+      json: [
+        model("baseline", true),
+        model("candidate"),
+        ...(includeNewModel
+          ? [{ ...model("trained"), model_name: "Unique label" }]
+          : []),
+      ],
+    }),
+  );
+  await page.goto("/chairman/settings");
+  const section = page.getByRole("region", {
+    name: "Prediction Model Configuration",
+    exact: true,
+  });
+  const label = section.getByRole("textbox", {
+    name: "Custom model label (optional)",
+  });
+  const train = section.getByRole("button", {
+    name: "Train New Model",
+    exact: true,
+  });
+  await expect(
+    section.getByRole("button", { name: "Candidate", exact: true }),
+  ).toBeVisible();
+  await section
+    .getByLabel("Drop a .csv dataset here or choose a file")
+    .setInputFiles({
+      name: "research.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("source,post_interpretation\nreal,Average\n"),
+    });
+  for (const value of ["Baseline", "  bAsElInE  ", "CANDIDATE"]) {
+    await label.fill(value);
+    await expect(label).toHaveAttribute("aria-invalid", "true");
+    await expect(section.getByText(duplicateMessage)).toBeVisible();
+    await expect(train).toBeDisabled();
+    await label.press("Enter");
+  }
+  expect(
+    requests.filter((request) =>
+      request.path.startsWith("/api/ml/models/retrain"),
+    ),
+  ).toHaveLength(0);
+  for (const value of ["", "   ", "Unique label"]) {
+    await label.fill(value);
+    await expect(label).toHaveAttribute("aria-invalid", "false");
+    await expect(section.getByText(duplicateMessage)).toHaveCount(0);
+    await expect(train).toBeEnabled();
+  }
+  await train.click();
+  await expect(
+    section.getByRole("button", { name: "Submitting…", exact: true }),
+  ).toBeDisabled();
+  await expect(label).toHaveAttribute("aria-invalid", "false");
+  await expect(section.getByText(duplicateMessage)).toHaveCount(0);
+  finishUpload();
+  await expect(section.getByRole("status")).toContainText("Training: 10%");
+  includeNewModel = true;
+  await section
+    .getByRole("button", { name: "Refresh models", exact: true })
+    .click();
+  await expect(
+    section.getByRole("button", { name: "Unique label", exact: true }),
+  ).toBeVisible();
+  await expect(label).toHaveAttribute("aria-invalid", "false");
+  await expect(section.getByText(duplicateMessage)).toHaveCount(0);
+  await expect(train).toBeDisabled();
+  currentJob = null;
+  await page.reload();
+  await expect(label).toHaveValue("Unique label");
+  await expect(label).toHaveAttribute("aria-invalid", "true");
+  await expect(train).toBeDisabled();
+  await label.clear();
+  await expect(train).toBeEnabled();
+  await expectNoStoredCredentials(page);
+  expect(errors).toEqual([]);
+});
 
 test("teacher ML insights loads cleanly", async ({ page }) => {
   const { errors } = await setup(page, teacher);

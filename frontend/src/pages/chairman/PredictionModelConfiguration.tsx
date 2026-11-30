@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import CloudUploadOutlined from "@mui/icons-material/CloudUploadOutlined";
 import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
+import Check from "@mui/icons-material/Check";
 import {
   Alert,
   Box,
   Checkbox,
   Chip,
   CircularProgress,
+  DialogTitle,
   FormControlLabel,
   LinearProgress,
   Stack,
@@ -18,11 +20,12 @@ import {
   TableHead,
   TableFooter,
   TableRow,
+  TextField,
 } from "@mui/material";
 import API, { errorMessage } from "../../services/api";
 import { useDurableForm } from "../../utils/drafts";
 import { useDurableFile } from "../../utils/fileDrafts";
-import { Button, Field, Modal } from "../../components/chairman/ui";
+import { Button, Modal } from "../../components/chairman/ui";
 
 const categories = [
   "Delay",
@@ -144,6 +147,14 @@ export default function PredictionModelConfiguration() {
   const notifiedJob = useRef<string>("");
   const trainingActive = job?.state === "queued" || job?.state === "running";
   const controlsDisabled = busy !== null || trainingActive;
+  const normalizedLabel = values.model_name.trim().toLowerCase();
+  const duplicateLabel =
+    busy !== "train" &&
+    !trainingActive &&
+    normalizedLabel !== "" &&
+    models.some(
+      (model) => model.model_name.trim().toLowerCase() === normalizedLabel,
+    );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -277,6 +288,7 @@ export default function PredictionModelConfiguration() {
 
   const run = async (action: NonNullable<typeof busy>) => {
     if (processing.current || trainingActive) return;
+    if (action === "train" && duplicateLabel) return;
     if (!navigator.onLine) {
       setTrainedModel(null);
       setError(
@@ -791,15 +803,22 @@ export default function PredictionModelConfiguration() {
           Your selected file and inputs stay saved on this device. Submission is
           manual.
         </p>
-        <Field
+        <TextField
           label="Custom model label (optional)"
           value={values.model_name}
-          maxLength={120}
+          slotProps={{ htmlInput: { maxLength: 120 } }}
+          size="small"
           disabled={controlsDisabled}
+          error={duplicateLabel}
+          helperText={
+            duplicateLabel
+              ? "A saved model with this name already exists. Enter a different label or leave blank."
+              : undefined
+          }
           onChange={(event) =>
             change({ ...values, model_name: event.target.value })
           }
-          className="rounded-xl"
+          sx={{ "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
         />
         <FormControlLabel
           control={
@@ -818,7 +837,7 @@ export default function PredictionModelConfiguration() {
           sx={{ gap: 2, alignItems: { md: "center" } }}
         >
           <Button
-            disabled={!dataset.file || controlsDisabled}
+            disabled={!dataset.file || controlsDisabled || duplicateLabel}
             onClick={() => void run("train")}
             startIcon={
               busy === "train" ? (
@@ -1183,7 +1202,34 @@ export default function PredictionModelConfiguration() {
       )}
       {trainedModel && (
         <Modal
-          title="New Model Trained Successfully"
+          title={
+            <DialogTitle
+              component="span"
+              sx={{
+                p: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+                font: "inherit",
+              }}
+            >
+              <Box
+                component="span"
+                aria-hidden="true"
+                sx={{
+                  display: "inline-flex",
+                  p: 1,
+                  borderRadius: "50%",
+                  bgcolor: "#dcfce7",
+                  color: "#16a34a",
+                  flexShrink: 0,
+                }}
+              >
+                <Check />
+              </Box>
+              <span>New Model Trained Successfully</span>
+            </DialogTitle>
+          }
           locked={busy !== null}
           onClose={() => {
             setSelectedId(trainedModel.model_id);
@@ -1192,14 +1238,23 @@ export default function PredictionModelConfiguration() {
           className="rounded-2xl"
         >
           <Stack sx={{ gap: 3, overflowWrap: "anywhere" }}>
-            <Box
-              component="span"
-              aria-hidden="true"
-              sx={{ color: "success.main", fontSize: "3rem", lineHeight: 1 }}
+            <Stack
+              direction="row"
+              role="group"
+              aria-label="Trained model summary"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                bgcolor: "#f8fafc",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1,
+                flexWrap: "wrap",
+              }}
             >
-              ✓
-            </Box>
-            <p className="font-semibold">{trainedModel.model_name}</p>
+              <p className="min-w-0 font-semibold">{trainedModel.model_name}</p>
+              <Chip label="Inactive" size="small" />
+            </Stack>
             <Stack component="dl" sx={{ gap: 2 }}>
               {[
                 [
@@ -1251,7 +1306,7 @@ export default function PredictionModelConfiguration() {
                   setTrainedModel(null);
                 }}
               >
-                Close
+                Keep Inactive
               </Button>
               <Button
                 disabled={registryDisabled}
