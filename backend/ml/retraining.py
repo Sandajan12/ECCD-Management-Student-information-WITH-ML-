@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 from io import StringIO
+from zoneinfo import ZoneInfo
 
 import joblib
 import numpy as np
@@ -91,6 +92,12 @@ def training_frame(content: str, include_synthetic_anchor: bool) -> pd.DataFrame
     return frame
 
 
+def _default_model_name(created_at: datetime) -> str:
+    local = created_at.astimezone(ZoneInfo("Asia/Manila"))
+    time = local.strftime("%I:%M %p").lstrip("0")
+    return f"Random Forest ({local:%b} {local.day}, {local:%Y}, {time} PHT)"
+
+
 def train_candidate(content: str, options: RetrainOptions, *,
                     progress: Callable[[int, str], None] | None = None,
                     register: Callable[[dict], None] | None = None) -> dict:
@@ -135,7 +142,7 @@ def train_candidate(content: str, options: RetrainOptions, *,
     model_id = now.strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:12]
     filename = f"rf_5class_{model_id}.joblib"
     path = registry.artifact_path(filename)
-    entry = {"model_id": model_id, "model_name": options.model_name or f"Random Forest {now.isoformat()}",
+    entry = {"model_id": model_id, "model_name": options.model_name or _default_model_name(now),
              "model_file": filename, "created_at": now.isoformat(), "is_active": False,
              "real_count": int(real.sum()), "synthetic_count": int((~real).sum()),
              "class_distribution": {label: int((actual == label).sum()) for label in LABELS}, "metrics": metrics}

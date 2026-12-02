@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import shutil
+from datetime import datetime
 
 import joblib
 import pandas as pd
@@ -28,6 +29,16 @@ from backend.utils.deps import get_current_user
 from backend.utils.http_middleware import RequestLimitsMiddleware
 from backend.utils.rate_limits import limits
 from backend.utils.uploads import JSON_LIMIT
+
+
+@pytest.mark.parametrize("timestamp, expected", [
+    ("2026-11-30T15:17:17.420471+00:00", "Random Forest (Nov 30, 2026, 11:17 PM PHT)"),
+    ("2026-12-31T16:00:00+00:00", "Random Forest (Jan 1, 2027, 12:00 AM PHT)"),
+    ("2026-11-30T17:05:00+00:00", "Random Forest (Dec 1, 2026, 1:05 AM PHT)"),
+    ("2026-11-30T04:00:00+00:00", "Random Forest (Nov 30, 2026, 12:00 PM PHT)"),
+])
+def test_default_model_name_uses_philippine_time(timestamp, expected):
+    assert retraining._default_model_name(datetime.fromisoformat(timestamp)) == expected
 
 
 @pytest.fixture(scope="module")
