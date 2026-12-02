@@ -422,6 +422,79 @@ test("offline historical archive disables only its source and keeps five-categor
   expect(errors).toEqual([]);
 });
 
+for (const identity of ["id", "name", "both"] as const) {
+  test(`original baseline stays protected after switching models (${identity})`, async ({
+    page,
+  }) => {
+    const { requests, errors } = await setup(page);
+    const original: RegisteredModel = {
+      ...model("hybrid_1901_5class", true),
+      model_id: identity === "name" ? "legacy-original" : "hybrid_1901_5class",
+      model_name:
+        identity === "id"
+          ? "Renamed original"
+          : "Original Hybrid 1901 Five-Class Random Forest",
+    };
+    let models = [original, model("candidate")];
+    await page.route("**/api/ml/models", (route) =>
+      route.fulfill({ json: models }),
+    );
+    await page.route("**/api/ml/models/*/activate", (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      models = models.map((entry) => ({
+        ...entry,
+        is_active: entry.model_id === id,
+      }));
+      return route.fulfill({ json: models.find((entry) => entry.is_active) });
+    });
+    await page.goto("/super-admin/settings");
+    const list = page.getByRole("list", { name: "Saved models" });
+    const inspector = page.getByRole("region", {
+      name: "Model details inspector",
+    });
+    await list.getByRole("button", { name: "Candidate", exact: true }).click();
+    await inspector
+      .getByRole("button", { name: "Apply This Model", exact: true })
+      .click();
+    await expect(
+      inspector.getByRole("button", {
+        name: "This Model is Currently Applied",
+      }),
+    ).toBeDisabled();
+    await expect(
+      list.getByRole("button", {
+        name: `Delete ${original.model_name}`,
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await list
+      .getByRole("button", { name: original.model_name, exact: true })
+      .click();
+    await expect(
+      inspector.getByRole("button", { name: "Delete Model", exact: true }),
+    ).toHaveCount(0);
+    await inspector
+      .getByRole("button", { name: "Apply This Model", exact: true })
+      .click();
+    await expect(
+      inspector.getByRole("button", {
+        name: "This Model is Currently Applied",
+      }),
+    ).toBeDisabled();
+    await expect(
+      list.getByRole("button", { name: "Delete Candidate", exact: true }),
+    ).toBeEnabled();
+    expect(
+      models.filter((entry) => entry.is_active).map((entry) => entry.model_id),
+    ).toEqual([original.model_id]);
+    expect(requests.filter((entry) => entry.method === "DELETE")).toHaveLength(
+      0,
+    );
+    expect(errors).toEqual([]);
+    await expectNoStoredCredentials(page);
+  });
+}
+
 test("Chairman prediction configuration exports, trains, inspects, applies and confirms inactive deletion", async ({
   page,
 }, info) => {

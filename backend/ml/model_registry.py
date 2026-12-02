@@ -246,6 +246,9 @@ def delete_model(model_id: str) -> None:
             raise KeyError(model_id)
         if selected["is_active"]:
             raise ValueError("Cannot delete the currently applied model")
+        if (selected["model_id"] == "hybrid_1901_5class"
+                or selected["model_name"] == "Original Hybrid 1901 Five-Class Random Forest"):
+            raise ValueError("Cannot delete the original baseline model")
         updated = [row for row in models if row["model_id"] != model_id]
         if remote_storage():
             row = _database_row.get()

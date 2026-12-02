@@ -44,9 +44,13 @@ def training_frame(content: str, include_synthetic_anchor: bool) -> pd.DataFrame
         raise ValueError("CSV exceeds the 5 MiB limit.")
     reader = csv.DictReader(StringIO(content.lstrip("\ufeff")), strict=True)
     required = {*FEATURES, TARGET, "source"}
-    if reader.fieldnames is None or len(set(reader.fieldnames)) != len(reader.fieldnames):
+    try:
+        headings = reader.fieldnames
+    except csv.Error:
+        raise ValueError("Invalid CSV column headings; values withheld.") from None
+    if headings is None or len(set(headings)) != len(headings):
         raise ValueError("CSV must have unique column headings.")
-    columns = set(reader.fieldnames)
+    columns = set(headings)
     if columns == set(COLUMNS):
         rows = read_base_csv(content)
         if len({row["learner_hash"] for row in rows}) != len(rows):

@@ -18,7 +18,7 @@ from backend.config.settings import settings
 from backend.ml import inference, model_storage, retraining, training_jobs
 from backend.ml import model_registry as registry
 from backend.ml.common import ARTIFACTS, FEATURES, TARGET
-from backend.ml.dataset_encoder import dataset_csv, encode_row, synthetic_records
+from backend.ml.dataset_encoder import COLUMNS, dataset_csv, encode_row, synthetic_records
 from backend.ml.train_random_forest import make_pipeline
 from backend.models import User
 from backend.models.ml_registry import MLModelRegistry
@@ -199,7 +199,8 @@ def test_remote_checksum_is_checked_before_joblib_deserialization(client, durabl
 def test_durable_delete_preserves_active_and_retries_private_file_cleanup(client, durable_registry, monkeypatch):
     sessions, objects, _ = durable_registry
     original = registry.read_registry()[0]
-    candidate = {**original, "model_id": "inactive", "model_file": "inactive.joblib", "is_active": False}
+    candidate = {**original, "model_id": "inactive", "model_name": "Retrained candidate",
+                 "model_file": "inactive.joblib", "is_active": False}
     registry.artifact_path(candidate["model_file"]).write_bytes(b"candidate")
     registry.register_model(candidate)
     assert client.delete(f"/api/ml/models/{original['model_id']}").status_code == 400
@@ -282,6 +283,24 @@ def real_rows(baseline, n=5):
 
 def plain_upload(client, rows, **options):
     return client.post("/api/ml/models/retrain", files={"file": ("dataset.csv", pd.DataFrame(rows).to_csv(index=False), "text/csv")}, data=options)
+
+
+@pytest.mark.parametrize("bom", [False, True])
+@pytest.mark.parametrize("reordered", [False, True])
+def test_exported_csv_headers_and_encoding_are_accepted_for_background_training(client, baseline, bom, reordered):
+    rows = [row for label in inference.MODEL_CLASSES for row in [r for r in baseline if r[TARGET] == label][:5]]
+    content = dataset_csv(rows)
+    assert content.splitlines()[0].split(",") == COLUMNS
+    if reordered:
+        content = pd.DataFrame(rows)[list(reversed(COLUMNS))].to_csv(index=False)
+    raw = content.encode("utf-8-sig" if bom else "utf-8")
+    frame = retraining.training_frame(raw.decode("utf-8-sig"), include_synthetic_anchor=True)
+    assert len(frame) == 25
+    assert frame[FEATURES].fillna("").to_dict("records") == pd.DataFrame(rows)[FEATURES].fillna("").to_dict("records")
+    response = client.post("/api/ml/models/retrain?background=true", files={
+        "file": ("ames_eccd_training_dataset.csv", raw, "text/csv")})
+    assert response.status_code == 202, response.text
+    assert response.json()["state"] == "queued"
 
 
 @pytest.mark.parametrize("premerged", [False, True])
@@ -371,11 +390,45 @@ def test_encoder_csv_retraining_and_hot_reload_activation(client, baseline, fast
     listing = client.get("/api/ml/models").json()
     assert [row["model_id"] for row in listing if row["is_active"]] == [candidate["model_id"]]
     assert registry.artifact_path(before["model_file"]).is_file()
+    restored = client.post(f"/api/ml/models/{before['model_id']}/activate")
+    assert restored.status_code == 200, restored.text
+    assert inference.predict_student(profile)["class_probabilities"] == previous
+    assert [row["model_id"] for row in registry.read_registry() if row["is_active"]] == [before["model_id"]]
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize("identity", ["id", "name", "both"])
+def test_inactive_original_baseline_cannot_be_deleted(client, request, remote, identity):
+    if remote:
+        request.getfixturevalue("durable_registry")
+    original = registry.read_registry()[0]
+    candidate = {**original, "model_id": "retrained", "model_name": "Retrained candidate",
+                 "model_file": "retrained.joblib", "is_active": False}
+    registry.artifact_path(candidate["model_file"]).write_bytes(b"temporary retrained artifact")
+    registry.register_model(candidate)
+    protected = {**original, "is_active": False}
+    if identity == "id":
+        protected["model_name"] = "Renamed original"
+    elif identity == "name":
+        protected["model_id"] = "legacy_original_id"
+    with registry.registry_lock():
+        registry.write_registry([protected, {**candidate, "is_active": True}])
+    before = registry.read_registry()
+    original_bytes = registry.resolve_artifact(original["model_file"]).read_bytes()
+    response = client.delete(f"/api/ml/models/{protected['model_id']}")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Cannot delete the original baseline model"
+    assert registry.read_registry() == before
+    assert registry.resolve_artifact(original["model_file"]).read_bytes() == original_bytes
+    if remote:
+        with registry.SessionLocal() as db:
+            assert db.get(MLModelRegistry, 1).pending_deletions == []
 
 
 def test_delete_inactive_and_protect_active(client):
     active = registry.read_registry()[0]
-    candidate = {**active, "model_id": "inactive", "model_file": "rf_5class_inactive.joblib", "is_active": False}
+    candidate = {**active, "model_id": "inactive", "model_name": "Retrained candidate",
+                 "model_file": "rf_5class_inactive.joblib", "is_active": False}
     shutil.copyfile(registry.artifact_path(active["model_file"]), registry.artifact_path(candidate["model_file"]))
     registry.register_model(candidate)
     before = registry.REGISTRY_PATH.read_bytes()
@@ -435,6 +488,17 @@ def test_invalid_csv_and_path_escape(client, baseline):
     assert response.status_code == 400
     with pytest.raises(ValueError, match="artifact path"):
         registry.artifact_path("../outside.joblib")
+
+
+def test_malformed_csv_header_returns_safe_validation_error(client):
+    before = registry.read_registry()
+    response = client.post("/api/ml/models/retrain?background=true", files={
+        "file": ("malformed.csv", b'"PRIVATE_UNCLOSED_HEADER', "text/csv")})
+    assert response.status_code == 400
+    assert "CSV" in response.json()["detail"]
+    assert "PRIVATE" not in response.text
+    assert registry.read_registry() == before
+    assert client.get("/api/ml/models/training-jobs/current").json() is None
 
 
 @pytest.mark.parametrize("path", ["/api/ml/models/retrain", "/api/ml/dataset/export-updated"])

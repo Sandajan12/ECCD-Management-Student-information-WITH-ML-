@@ -87,6 +87,10 @@ interface ConfigurationDraft {
   include_synthetic_anchor: boolean;
   model_name: string;
 }
+const isOriginalBaseline = (model: RegisteredModel): boolean =>
+  model.model_id === "hybrid_1901_5class" ||
+  model.model_name === "Original Hybrid 1901 Five-Class Random Forest";
+
 export interface TrainingJob {
   job_id: string;
   state: "queued" | "running" | "succeeded" | "failed" | "interrupted";
@@ -281,7 +285,10 @@ export default function PredictionModelConfiguration() {
     models.find((model) => model.is_active) ||
     models[0];
   const deleting = models.find(
-    (model) => model.model_id === deleteId && !model.is_active,
+    (model) =>
+      model.model_id === deleteId &&
+      !model.is_active &&
+      !isOriginalBaseline(model),
   );
   const registryDisabled =
     controlsDisabled || modelsLoading || Boolean(modelsError);
@@ -947,7 +954,7 @@ export default function PredictionModelConfiguration() {
                   </button>
                   {model.is_active ? (
                     <Chip label="Applied" color="success" size="small" />
-                  ) : (
+                  ) : !isOriginalBaseline(model) ? (
                     <Button
                       small
                       variant="danger"
@@ -960,7 +967,7 @@ export default function PredictionModelConfiguration() {
                     >
                       Delete
                     </Button>
-                  )}
+                  ) : null}
                 </Stack>
               ))}
             </Stack>
@@ -1132,16 +1139,18 @@ export default function PredictionModelConfiguration() {
                     >
                       {busy === "activate" ? "Applying…" : "Apply This Model"}
                     </Button>
-                    <Button
-                      variant="danger"
-                      disabled={registryDisabled}
-                      onClick={() => {
-                        setError("");
-                        setDeleteId(selected.model_id);
-                      }}
-                    >
-                      Delete Model
-                    </Button>
+                    {!isOriginalBaseline(selected) && (
+                      <Button
+                        variant="danger"
+                        disabled={registryDisabled}
+                        onClick={() => {
+                          setError("");
+                          setDeleteId(selected.model_id);
+                        }}
+                      >
+                        Delete Model
+                      </Button>
+                    )}
                   </>
                 )}
               </Stack>
